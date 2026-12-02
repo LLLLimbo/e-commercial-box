@@ -1,0 +1,116 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ozon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ozon_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ozon_studio}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ozon} -d ${POSTGRES_DB:-ozon_studio}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      RUSTFS_REGION: ${S3_REGION:-us-east-1}
+      RUSTFS_OBS_LOGGER_LEVEL: info
+    ports:
+      - "${S3_PORT:-9000}:9000"
+      - "${S3_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - rustfs_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  s3-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      rustfs:
+        condition: service_started
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-rustfsadmin}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: ${S3_BUCKET:-e-commercial-box}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        echo "Waiting for RustFS S3 endpoint..."
+        for i in $$(seq 1 30); do
+          if aws --endpoint-url "$$S3_ENDPOINT" s3api list-buckets >/dev/null 2>&1; then
+            break
+          fi
+          sleep 2
+        done
+        if ! aws --endpoint-url "$$S3_ENDPOINT" s3api head-bucket --bucket "$$S3_BUCKET" >/dev/null 2>&1; then
+          aws --endpoint-url "$$S3_ENDPOINT" s3api create-bucket --bucket "$$S3_BUCKET"
+        fi
+        aws --endpoint-url "$$S3_ENDPOINT" s3api put-bucket-lifecycle-configuration \
+          --bucket "$$S3_BUCKET" \
+          --lifecycle-configuration '{"Rules":[{"ID":"ephemeral-7d-expiration","Filter":{"Prefix":"ephemeral/"},"Status":"Enabled","Expiration":{"Days":7}}]}'
+        echo "Bucket $$S3_BUCKET initialized with 7-day ephemeral/ lifecycle rule."
+
+  backend:
+    build:
+      context: ./server/backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-ozon}:${POSTGRES_PASSWORD:-ozon_dev_password}@postgres:5432/${POSTGRES_DB:-ozon_studio}?sslmode=disable
+      AUTO_MIGRATE: "true"
+      S3_PROVIDER: ${S3_PROVIDER:-rustfs}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://rustfs:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-e-commercial-box}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      S3_USE_PATH_STYLE: ${S3_USE_PATH_STYLE:-true}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-change-in-production-32bytes}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:-dev-only-admin-jwt-secret-change-in-production}
+      AES_GCM_KEY: ${AES_GCM_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      REDEEM_HMAC_SECRET: ${REDEEM_HMAC_SECRET:-dev-only-redeem-hmac-secret-change-in-prod}
+      SMS_MOCK_MODE: ${SMS_MOCK_MODE:-true}
+      DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin123456!}
+      SEED_DEMO_OPS: ${SEED_DEMO_OPS:-true}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  pg_data:
+  rustfs_data:

@@ -1,0 +1,84 @@
+name: Release Desktop Toolbox (Manual Template)
+
+# Manual workflow_dispatch only — automatic release publishing to Aliyun OSS is intentionally disabled for now.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer release tag (e.g. 1.0.0)"
+        required: true
+        type: string
+      upload_to_oss:
+        description: "Reserved toggle for Aliyun OSS upload (keep false until release credentials are provisioned)"
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  build-toolbox:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - platform: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - platform: macos-x86_64
+            os: macos-latest
+            target: x86_64-apple-darwin
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install frontend dependencies
+        working-directory: toolbox
+        run: npm ci || npm install
+
+      - name: Prepare Tauri build arguments
+        id: tauri_cfg
+        shell: bash
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_SIGNING_KEY" = "true" ]; then
+            echo "args=--target ${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+          else
+            NOSIGN_CFG="${RUNNER_TEMP//\\//}/tauri-nosign.json"
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > "$NOSIGN_CFG"
+            echo "args=--target ${{ matrix.target }} --config $NOSIGN_CFG" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Tauri bundle (signed when TAURI_SIGNING_PRIVATE_KEY secret is configured)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: toolbox
+          args: ${{ steps.tauri_cfg.outputs.args }}
+
+      - name: Upload installer bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: toolbox-${{ matrix.platform }}
+          path: toolbox/src-tauri/target/${{ matrix.target }}/release/bundle/**/*
+
+      # Reserved step: upload installers & updater signatures to Aliyun OSS long-term prefix
+      # assets/releases/${{ matrix.platform }}/${{ inputs.version }}/
+      - name: Reserved Aliyun OSS upload placeholder
+        if: ${{ inputs.upload_to_oss == true }}
+        run: |
+          echo "Aliyun OSS auto-upload is paused in Stage 1. Configure OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET and ossutil when ready."

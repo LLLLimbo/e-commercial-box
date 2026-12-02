@@ -1,0 +1,33 @@
+sources:
+  - ./server/backend
+
+exclude:
+  - /vendor/
+  - /node_modules/
+  - /target/
+  - /dist/
+  - /build/
+  - /\.git/
+
+reports:
+  markdown: ./build/ast-metrics-report.md
+
+requirements:
+  exclude:
+    - _test\.go$
+    - \.test\.tsx?$
+    - \.spec\.tsx?$
+    - /migrations/
+  rules:
+    architecture:
+      coupling:
+        forbidden:
+          - from: "internal/domain"
+            to: "internal/(config|store|service|http|provider)"
+          - from: "internal/config"
+            to: "internal/(store|service|http|provider)"
+    volume:
+      max_loc: 280
+      max_loc_by_method: 60
+    complexity:
+      max_cyclomatic: 40

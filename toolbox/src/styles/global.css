@@ -1,0 +1,208 @@
+@import './tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-window);
+  color: var(--text-primary);
+  font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Roboto", "Noto Sans", sans-serif;
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Gemini-inspired animations */
+@keyframes geminiShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes geminiPulseSpin {
+  0% {
+    transform: scale(0.94) rotate(0deg);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.06) rotate(180deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.94) rotate(360deg);
+    opacity: 0.78;
+  }
+}
+
+@keyframes geminiImageEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes geminiFadeBlock {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gemini-shimmer-box {
+  background: linear-gradient(
+    115deg,
+    var(--ai-shimmer-base) 20%,
+    var(--ai-shimmer-highlight) 48%,
+    var(--ai-shimmer-base) 76%
+  );
+  background-size: 220% 100%;
+  animation: geminiShimmer 2.1s var(--ease-gemini) infinite;
+}
+
+.gemini-sparkle-spin {
+  animation: geminiPulseSpin 3.6s linear infinite;
+}
+
+.gemini-image-enter {
+  animation: geminiImageEnter 300ms var(--ease-gemini) forwards;
+}
+
+.gemini-fade-block {
+  animation: geminiFadeBlock 200ms var(--ease-gemini) forwards;
+}
+
+.gemini-collapse {
+  transition: all 240ms var(--ease-gemini);
+}
+
+.gemini-btn-ai {
+  position: relative;
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  transition: transform 180ms var(--ease-gemini), box-shadow 200ms var(--ease-gemini), background-color 180ms var(--ease-gemini);
+}
+
+[data-theme='dark'] .gemini-btn-ai {
+  color: #062E6F;
+}
+
+.gemini-btn-ai::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: var(--radius-pill);
+  background: var(--ai-gradient);
+  z-index: -1;
+  opacity: 0.55;
+  transition: opacity 200ms var(--ease-gemini);
+}
+
+.gemini-btn-ai:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(26, 115, 232, 0.25);
+}
+
+.gemini-btn-ai:disabled {
+  opacity: 0.45;
+  transform: none;
+  box-shadow: none;
+}
+
+.surface-card {
+  background: var(--bg-surface);
+  border-radius: var(--radius-container);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-soft);
+}
+
+.elevated-card {
+  background: var(--bg-elevated);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-hairline);
+}
+
+.pill-btn {
+  border-radius: var(--radius-pill);
+  transition: background-color 160ms var(--ease-gemini), color 160ms var(--ease-gemini), opacity 160ms var(--ease-gemini);
+}
+
+.pill-btn:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gemini-shimmer-box,
+  .gemini-sparkle-spin,
+  .gemini-image-enter,
+  .gemini-fade-block,
+  .gemini-collapse,
+  .gemini-btn-ai,
+  .pill-btn {
+    animation: none !important;
+    transition: opacity 120ms linear !important;
+  }
+}

@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  backend-test:
+    name: Go Unit & PG17/RustFS Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ozon
+          POSTGRES_PASSWORD: ozon_ci_password
+          POSTGRES_DB: ozon_studio
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ozon -d ozon_studio"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      rustfs:
+        image: rustfs/rustfs:latest
+        env:
+          RUSTFS_VOLUMES: /data
+          RUSTFS_ADDRESS: 0.0.0.0:9000
+          RUSTFS_CONSOLE_ENABLE: "false"
+          RUSTFS_ACCESS_KEY: rustfsadmin
+          RUSTFS_SECRET_KEY: rustfsadmin
+          RUSTFS_REGION: us-east-1
+        ports:
+          - 9000:9000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: Ensure Go 1.27.3 toolchain
+        run: GOTOOLCHAIN=go1.27.3 go version
+
+      - name: Initialize RustFS bucket & 7-day ephemeral lifecycle
+        run: |
+          for i in $(seq 1 30); do
+            if aws --endpoint-url http://127.0.0.1:9000 s3api list-buckets >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          aws --endpoint-url http://127.0.0.1:9000 s3api create-bucket --bucket e-commercial-box || true
+          aws --endpoint-url http://127.0.0.1:9000 s3api put-bucket-lifecycle-configuration \
+            --bucket e-commercial-box \
+            --lifecycle-configuration '{"Rules":[{"ID":"ephemeral-7d-expiration","Filter":{"Prefix":"ephemeral/"},"Status":"Enabled","Expiration":{"Days":7}}]}'
+        env:
+          AWS_ACCESS_KEY_ID: rustfsadmin
+          AWS_SECRET_ACCESS_KEY: rustfsadmin
+          AWS_DEFAULT_REGION: us-east-1
+
+      - name: Run Go tests
+        working-directory: server/backend
+        env:
+          GOTOOLCHAIN: go1.27.3
+          TEST_DATABASE_URL: postgres://ozon:ozon_ci_password@127.0.0.1:5432/ozon_studio?sslmode=disable
+          TEST_S3_ENDPOINT: http://127.0.0.1:9000
+          TEST_S3_BUCKET: e-commercial-box
+          TEST_S3_ACCESS_KEY: rustfsadmin
+          TEST_S3_SECRET_KEY: rustfsadmin
+          TEST_S3_REGION: us-east-1
+        run: |
+          go vet ./...
+          go test -v -p 1 -race ./...
+
+  ast-metrics:
+    name: AST Metrics Quality Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ast-metrics
+        run: |
+          curl -sSL -o /usr/local/bin/ast-metrics https://github.com/ast-metrics/ast-metrics/releases/download/v0.44.0/ast-metrics_Linux_x86_64
+          chmod +x /usr/local/bin/ast-metrics
+      - name: Run ast-metrics lint
+        run: ast-metrics lint --config .ast-metrics.yml
+
+  toolbox-rust:
+    name: Rust Core Tests & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: toolbox/src-tauri
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+      - name: Create placeholder frontendDist for clean checkout
+        run: |
+          mkdir -p toolbox/dist
+          printf '<!doctype html><html><body></body></html>\n' > toolbox/dist/index.html
+      - name: Run cargo test and clippy
+        working-directory: toolbox/src-tauri
+        run: |
+          if [ -f Cargo.toml ]; then
+            cargo test --all-targets
+            cargo clippy --all-targets -- -D warnings
+          else
+            echo "toolbox/src-tauri/Cargo.toml not yet initialized; skipping."
+          fi
+
+  frontend-checks:
+    name: Frontend Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app:
+          - name: admin
+            dir: server/admin
+          - name: toolbox
+            dir: toolbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test and build ${{ matrix.app.name }}
+        working-directory: ${{ matrix.app.dir }}
+        run: |
+          if [ ! -f package.json ]; then
+            echo "${{ matrix.app.dir }}/package.json not yet initialized; skipping."
+            exit 0
+          fi
+          npm ci || npm install
+          npx tsc --noEmit
+          npm test --if-present
+          npm run build
