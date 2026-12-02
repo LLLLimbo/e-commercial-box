@@ -370,6 +370,60 @@ export interface AppReleaseSavePayload {
   status: ReleaseStatus;
 }
 
+export interface ReleaseUploadPresignRequest {
+  platform: ReleasePlatform;
+  version: string;
+  filename: string;
+  contentType: string;
+  fileSize: number;
+}
+
+export interface ReleaseUploadPresignResult {
+  objectKey: string;
+  uploadUrl: string;
+  headers: Record<string, string>;
+  downloadUrl: string;
+  expiresAt: string;
+}
+
+export interface ReleaseUploadResult {
+  objectKey: string;
+  downloadUrl: string;
+  filename: string;
+  fileSize: number;
+  sha256: string;
+  etag: string;
+}
+
+export interface ReleaseDownloadInfo {
+  exists: boolean;
+  objectKey: string;
+  downloadUrl: string;
+  fileSize: number;
+  etag: string;
+  contentType: string;
+}
+
+export interface TauriUpdateResponse {
+  version: string;
+  notes: string;
+  pub_date: string;
+  url: string;
+  signature: string;
+  isForce: boolean;
+  minRequiredVersion: string;
+}
+
+export interface ReleaseCheckPreviewRequest {
+  platform: ReleasePlatform;
+  currentVersion: string;
+}
+
+export interface ReleaseCheckPreviewResponse {
+  hasUpdate: boolean;
+  update: TauriUpdateResponse | null;
+}
+
 export type SupportGroupJoinStatus = 'open' | 'full';
 
 export interface SupportGroupItem {

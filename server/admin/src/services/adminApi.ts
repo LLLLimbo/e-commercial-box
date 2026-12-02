@@ -28,7 +28,13 @@ import type {
   RedemptionBatch,
   RedemptionCodeItem,
   RedemptionCodeQuery,
+  ReleaseCheckPreviewRequest,
+  ReleaseCheckPreviewResponse,
+  ReleaseDownloadInfo,
   ReleasePlatform,
+  ReleaseUploadPresignRequest,
+  ReleaseUploadPresignResult,
+  ReleaseUploadResult,
   RunQuery,
   SupportGroupItem,
   SupportGroupSavePayload,
@@ -74,8 +80,16 @@ export interface AdminApiClient {
   deleteAnnouncement(id: string): Promise<void>;
   listReleases(platform?: ReleasePlatform): Promise<AppReleaseItem[]>;
   createRelease(payload: AppReleaseSavePayload): Promise<AppReleaseItem>;
-  updateRelease(id: string, payload: AppReleaseSavePayload): Promise<AppReleaseItem>;
+  updateRelease(id: string, payload: Partial<AppReleaseSavePayload>): Promise<AppReleaseItem>;
   deleteRelease(id: string): Promise<void>;
+  presignReleaseUpload(payload: ReleaseUploadPresignRequest): Promise<ReleaseUploadPresignResult>;
+  uploadReleaseArtifact(
+    platform: ReleasePlatform,
+    version: string,
+    file: File,
+  ): Promise<ReleaseUploadResult>;
+  getReleaseDownloadUrl(id: string): Promise<ReleaseDownloadInfo>;
+  previewReleaseCheck(payload: ReleaseCheckPreviewRequest): Promise<ReleaseCheckPreviewResponse>;
   listSupportGroups(): Promise<SupportGroupItem[]>;
   createSupportGroup(payload: SupportGroupSavePayload): Promise<SupportGroupItem>;
   updateSupportGroup(id: string, payload: SupportGroupSavePayload): Promise<SupportGroupItem>;
@@ -220,6 +234,28 @@ export function createHttpAdminApi(http: AdminHttpClient): AdminApiClient {
       http.request<void>(`/releases/${id}`, {
         method: 'DELETE',
       }),
+    presignReleaseUpload: (payload) =>
+      http.request<ReleaseUploadPresignResult>('/releases/upload-presign', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    uploadReleaseArtifact: (platform, version, file) => {
+      const formData = new FormData();
+      formData.append('platform', platform);
+      formData.append('version', version);
+      formData.append('file', file);
+      return http.request<ReleaseUploadResult>('/releases/upload', {
+        method: 'POST',
+        body: formData,
+      });
+    },
+    getReleaseDownloadUrl: (id) =>
+      http.request<ReleaseDownloadInfo>(`/releases/${id}/download-url`),
+    previewReleaseCheck: (payload) =>
+      http.request<ReleaseCheckPreviewResponse>('/releases/check-preview', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
     listSupportGroups: () => http.request<SupportGroupItem[]>('/support-groups'),
     createSupportGroup: (payload) =>
       http.request<SupportGroupItem>('/support-groups', {
@@ -290,6 +326,10 @@ export const adminApi: AdminApiClient = {
   createRelease: (...args) => resolveClient().createRelease(...args),
   updateRelease: (...args) => resolveClient().updateRelease(...args),
   deleteRelease: (...args) => resolveClient().deleteRelease(...args),
+  presignReleaseUpload: (...args) => resolveClient().presignReleaseUpload(...args),
+  uploadReleaseArtifact: (...args) => resolveClient().uploadReleaseArtifact(...args),
+  getReleaseDownloadUrl: (...args) => resolveClient().getReleaseDownloadUrl(...args),
+  previewReleaseCheck: (...args) => resolveClient().previewReleaseCheck(...args),
   listSupportGroups: (...args) => resolveClient().listSupportGroups(...args),
   createSupportGroup: (...args) => resolveClient().createSupportGroup(...args),
   updateSupportGroup: (...args) => resolveClient().updateSupportGroup(...args),

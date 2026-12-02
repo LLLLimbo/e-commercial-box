@@ -74,7 +74,7 @@ func TestPresignValidationAndPathStyle(t *testing.T) {
 		t.Fatalf("expected CodeFileTooLarge, got %v", err)
 	}
 
-	// Reject unsupported Content-Type
+	// Reject unsupported Content-Type under default image rules
 	_, err = adapter.PresignedPutObject(ctx, PresignPutRequest{
 		Key:         "ephemeral/uploads/u1/p1/a1.txt",
 		ContentType: "text/plain",
@@ -82,6 +82,63 @@ func TestPresignValidationAndPathStyle(t *testing.T) {
 	})
 	if !domain.IsCode(err, domain.CodeUnsupportedMediaType) {
 		t.Fatalf("expected CodeUnsupportedMediaType, got %v", err)
+	}
+
+	// Custom binary package limit (300MB) and explicit Content-Type allowlist
+	const maxReleaseBytes = 300 * 1024 * 1024
+	relPut, err := adapter.PresignedPutObject(ctx, PresignPutRequest{
+		Key:                 "assets/releases/windows-x86_64/1.0.0/setup.exe",
+		ContentType:         "Application/Octet-Stream",
+		FileSize:            120 * 1024 * 1024,
+		MaxFileSize:         maxReleaseBytes,
+		AllowedContentTypes: []string{"application/octet-stream", "application/x-msdownload"},
+	})
+	if err != nil || relPut.URL == "" {
+		t.Fatalf("expected custom binary presign to succeed, got err=%v", err)
+	}
+
+	// Custom MaxFileSize rejection (> 300MB)
+	_, err = adapter.PresignedPutObject(ctx, PresignPutRequest{
+		Key:                 "assets/releases/windows-x86_64/1.0.0/setup.exe",
+		ContentType:         "application/octet-stream",
+		FileSize:            maxReleaseBytes + 1,
+		MaxFileSize:         maxReleaseBytes,
+		AllowedContentTypes: []string{"application/octet-stream"},
+	})
+	if !domain.IsCode(err, domain.CodeFileTooLarge) {
+		t.Fatalf("expected CodeFileTooLarge for >300MB binary, got %v", err)
+	}
+
+	// Reject Content-Type not in custom list
+	_, err = adapter.PresignedPutObject(ctx, PresignPutRequest{
+		Key:                 "assets/releases/windows-x86_64/1.0.0/setup.exe",
+		ContentType:         "text/plain",
+		FileSize:            1024,
+		MaxFileSize:         maxReleaseBytes,
+		AllowedContentTypes: []string{"application/octet-stream"},
+	})
+	if !domain.IsCode(err, domain.CodeUnsupportedMediaType) {
+		t.Fatalf("expected CodeUnsupportedMediaType for disallowed custom type, got %v", err)
+	}
+
+	// Wildcard */* allows any non-empty Content-Type but rejects empty
+	if _, err := adapter.PresignedPutObject(ctx, PresignPutRequest{
+		Key:                 "assets/releases/macos-aarch64/1.0.0/app.dmg",
+		ContentType:         "application/x-apple-diskimage",
+		FileSize:            64 * 1024 * 1024,
+		MaxFileSize:         maxReleaseBytes,
+		AllowedContentTypes: []string{"*/*"},
+	}); err != nil {
+		t.Fatalf("expected */* wildcard to allow valid non-empty Content-Type, got %v", err)
+	}
+	if _, err := adapter.PresignedPutObject(ctx, PresignPutRequest{
+		Key:                 "assets/releases/macos-aarch64/1.0.0/app.dmg",
+		ContentType:         "   ",
+		FileSize:            1024,
+		MaxFileSize:         maxReleaseBytes,
+		AllowedContentTypes: []string{"*/*"},
+	}); !domain.IsCode(err, domain.CodeUnsupportedMediaType) {
+		t.Fatalf("expected */* wildcard to reject empty Content-Type, got %v", err)
 	}
 
 	// Verify Aliyun OSS virtual-hosted mode

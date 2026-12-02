@@ -24,10 +24,12 @@ var defaultAllowedImageTypes = map[string]struct{}{
 }
 
 type PresignPutRequest struct {
-	Key         string
-	ContentType string
-	FileSize    int64
-	ExpiresIn   time.Duration
+	Key                 string
+	ContentType         string
+	FileSize            int64
+	ExpiresIn           time.Duration
+	MaxFileSize         int64
+	AllowedContentTypes []string
 }
 
 type PresignPutResult struct {
@@ -259,18 +261,5 @@ func (a *S3Adapter) GetBucketLifecycle(ctx context.Context) ([]LifecycleRule, er
 }
 
 func (a *S3Adapter) validateUploadRequest(req PresignPutRequest) error {
-	if strings.TrimSpace(req.Key) == "" {
-		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "object key is required")
-	}
-	if req.FileSize <= 0 {
-		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "file size must be positive")
-	}
-	if req.FileSize > a.maxUploadBytes {
-		return domain.NewError(domain.CodeFileTooLarge, http.StatusBadRequest, fmt.Sprintf("file size exceeds limit of %d bytes", a.maxUploadBytes))
-	}
-	ct := strings.ToLower(strings.TrimSpace(req.ContentType))
-	if _, ok := defaultAllowedImageTypes[ct]; !ok {
-		return domain.NewError(domain.CodeUnsupportedMediaType, http.StatusBadRequest, fmt.Sprintf("unsupported content type %q", req.ContentType))
-	}
-	return nil
+	return validateUploadRequest(req, a.maxUploadBytes)
 }

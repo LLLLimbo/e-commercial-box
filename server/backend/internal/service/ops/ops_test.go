@@ -1,7 +1,10 @@
 package ops
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +16,42 @@ import (
 	"e-commercial-box/server/backend/internal/service/storage"
 	"e-commercial-box/server/backend/internal/store/pg"
 )
+
+func TestReleaseArtifactValidationAndDraftRules(t *testing.T) {
+	if _, _, err := validateReleaseArtifactMeta(domain.ReleasePlatformWindowsX64, "1.2.3", "app.txt", 100); !domain.IsCode(err, domain.CodeInvalidArgument) {
+		t.Fatalf("expected .txt filename rejection, got %v", err)
+	}
+	if _, _, err := validateReleaseArtifactMeta(domain.ReleasePlatformMacOSArm64, "1.2.3", "../evil.dmg", 100); !domain.IsCode(err, domain.CodeInvalidArgument) {
+		t.Fatalf("expected path traversal rejection, got %v", err)
+	}
+	if _, _, err := validateReleaseArtifactMeta(domain.ReleasePlatformWindowsX64, "1.2.3", "setup.exe", maxReleaseArtifactBytes+1); !domain.IsCode(err, domain.CodeFileTooLarge) {
+		t.Fatalf("expected >300MB rejection, got %v", err)
+	}
+	key, _, err := validateReleaseArtifactMeta(domain.ReleasePlatformMacOSX64, "1.2.3", "toolbox_1.2.3.app.tar.gz", 1024)
+	if err != nil || key != "assets/releases/macos-x86_64/1.2.3/toolbox_1.2.3.app.tar.gz" {
+		t.Fatalf("expected valid tar.gz key, got key=%q err=%v", key, err)
+	}
+	if err := validateRelease(AppRelease{
+		Platform:           domain.ReleasePlatformWindowsX64,
+		Version:            "1.0.0",
+		MinRequiredVersion: "1.0.0",
+		OSSObjectKey:       "assets/releases/windows-x86_64/1.0.0/setup.exe",
+		DownloadURL:        "oss://assets/releases/windows-x86_64/1.0.0/setup.exe",
+		Status:             "draft",
+	}); err != nil {
+		t.Fatalf("draft release without signature should be valid, got %v", err)
+	}
+	if err := validateRelease(AppRelease{
+		Platform:           domain.ReleasePlatformWindowsX64,
+		Version:            "1.0.0",
+		MinRequiredVersion: "1.0.0",
+		OSSObjectKey:       "assets/releases/windows-x86_64/1.0.0/setup.exe",
+		DownloadURL:        "oss://assets/releases/windows-x86_64/1.0.0/setup.exe",
+		Status:             "published",
+	}); !domain.IsCode(err, domain.CodeInvalidArgument) {
+		t.Fatalf("published release without signature must fail, got %v", err)
+	}
+}
 
 func TestOpsServiceIntegrationWithPostgresAndRustFS(t *testing.T) {
 	db := openOpsTestDB(t)
@@ -158,7 +197,56 @@ func TestOpsServiceIntegrationWithPostgresAndRustFS(t *testing.T) {
 	if err != nil || len(enabledGroups) == 0 {
 		t.Fatalf("ListEnabledSupportGroups failed: len=%d err=%v", len(enabledGroups), err)
 	}
+
+	// 4. Release artifact presign, upload, head/download-info, draft->publish, oss:// CheckUpdate presign
+	_, _ = db.Pool().Exec(ctx, `DELETE FROM app_releases WHERE platform = 'macos-aarch64' AND version = '9.3.0'`)
+	presignRes, err := svc.PresignReleaseUpload(ctx, ReleaseUploadPresignRequest{
+		Platform: domain.ReleasePlatformMacOSArm64, Version: "9.3.0", Filename: "toolbox-9.3.0.dmg", FileSize: 2048,
+	})
+	if err != nil || !strings.HasPrefix(presignRes.ObjectKey, "assets/releases/macos-aarch64/9.3.0/") || presignRes.UploadURL == "" {
+		t.Fatalf("PresignReleaseUpload failed: res=%+v err=%v", presignRes, err)
+	}
+
+	payload := []byte("mock-dmg-installer-binary-content")
+	expectedSum := sha256.Sum256(payload)
+	upRes, err := svc.UploadReleaseArtifact(ctx, domain.ReleasePlatformMacOSArm64, "9.3.0", "toolbox-9.3.0.dmg", "application/x-apple-diskimage", bytes.NewReader(payload), int64(len(payload)))
+	if err != nil || upRes.SHA256 != hex.EncodeToString(expectedSum[:]) || upRes.DownloadURL != "oss://"+upRes.ObjectKey {
+		t.Fatalf("UploadReleaseArtifact failed: res=%+v err=%v", upRes, err)
+	}
+
+	// Non-existent object key returns exists=false gracefully
+	missingRel, err := svc.CreateRelease(ctx, CreateReleaseRequest{
+		Platform: domain.ReleasePlatformMacOSArm64, Version: "9.3.0", MinRequiredVersion: "9.0.0",
+		OSSObjectKey: "assets/releases/macos-aarch64/9.3.0/missing.dmg", DownloadURL: "oss://assets/releases/macos-aarch64/9.3.0/missing.dmg", Status: "draft",
+	})
+	if err != nil {
+		t.Fatalf("CreateRelease draft failed: %v", err)
+	}
+	defer func() { _ = svc.DeleteRelease(ctx, missingRel.ID) }()
+	missInfo, err := svc.GetReleaseDownloadInfo(ctx, missingRel.ID)
+	if err != nil || missInfo.Exists {
+		t.Fatalf("expected exists=false for missing object without error, got info=%+v err=%v", missInfo, err)
+	}
+
+	// Update to uploaded key + publish with signature -> GetReleaseDownloadInfo & CheckUpdate presign URL
+	sig := "ed25519-sig-9.3.0"
+	pubRel, err := svc.UpdateRelease(ctx, missingRel.ID, UpdateReleaseRequest{
+		OSSObjectKey: &upRes.ObjectKey, DownloadURL: &upRes.DownloadURL, Ed25519Signature: &sig, Status: ptrStr("published"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateRelease publish failed: %v", err)
+	}
+	dlInfo, err := svc.GetReleaseDownloadInfo(ctx, pubRel.ID)
+	if err != nil || !dlInfo.Exists || dlInfo.FileSize != int64(len(payload)) || !strings.HasPrefix(dlInfo.DownloadURL, "http") {
+		t.Fatalf("GetReleaseDownloadInfo failed: info=%+v err=%v", dlInfo, err)
+	}
+	updMac, hasUpd, err := svc.CheckUpdate(ctx, domain.ReleasePlatformMacOSArm64, "9.1.0")
+	if err != nil || !hasUpd || !strings.HasPrefix(updMac.URL, "http") || strings.HasPrefix(updMac.URL, "oss://") {
+		t.Fatalf("CheckUpdate expected presigned HTTP URL for oss:// release, got upd=%+v has=%v err=%v", updMac, hasUpd, err)
+	}
 }
+
+func ptrStr(s string) *string { return &s }
 
 func openOpsTestDB(t *testing.T) *pg.DB {
 	t.Helper()

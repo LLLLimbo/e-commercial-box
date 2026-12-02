@@ -177,4 +177,121 @@ describe('mockAdminStore business invariants', () => {
     const reset = await mockAdminStore.resetPrompt('grounding');
     expect(reset.content).toBe(reset.defaultContent);
   });
+
+  it('handles release artifact upload, presign, download url, and check-preview', async () => {
+    setAdminSession('jwt-rel', { id: 'adm-1', username: 'root', role: 'super_admin' });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'OK',
+            message: 'success',
+            data: {
+              objectKey: 'assets/releases/windows-x86_64/1.0.2/setup.exe',
+              downloadUrl: 'oss://assets/releases/windows-x86_64/1.0.2/setup.exe',
+              filename: 'setup.exe',
+              fileSize: 128,
+              sha256: 'abc123',
+              etag: '"etag1"',
+            },
+            requestId: 'req_up',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'OK',
+            message: 'success',
+            data: {
+              exists: true,
+              objectKey: 'assets/releases/windows-x86_64/1.0.2/setup.exe',
+              downloadUrl: 'https://oss.example.com/signed',
+              fileSize: 128,
+              etag: '"etag1"',
+              contentType: 'application/octet-stream',
+            },
+            requestId: 'req_dl',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'OK',
+            message: 'success',
+            data: {
+              hasUpdate: true,
+              update: {
+                version: '1.0.2',
+                notes: 'bugfix',
+                pub_date: '2026-12-03T00:00:00Z',
+                url: 'https://oss.example.com/signed',
+                signature: 'sig-data',
+                isForce: false,
+                minRequiredVersion: '1.0.0',
+              },
+            },
+            requestId: 'req_chk',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+    const api = createHttpAdminApi(
+      new AdminHttpClient({ fetchImpl: fetchMock, notifyError: vi.fn(), onUnauthorized: vi.fn() }),
+    );
+
+    const pkgFile = new File(['exe-binary'], 'setup.exe', { type: 'application/octet-stream' });
+    const uploaded = await api.uploadReleaseArtifact('windows-x86_64', '1.0.2', pkgFile);
+    expect(uploaded.objectKey).toBe('assets/releases/windows-x86_64/1.0.2/setup.exe');
+    const [, uploadInit] = fetchMock.mock.calls[0];
+    expect(uploadInit?.body).toBeInstanceOf(FormData);
+
+    const dl = await api.getReleaseDownloadUrl('rel-1');
+    expect(dl.exists).toBe(true);
+    expect(dl.downloadUrl).toBe('https://oss.example.com/signed');
+
+    const preview = await api.previewReleaseCheck({
+      platform: 'windows-x86_64',
+      currentVersion: '1.0.0',
+    });
+    expect(preview.hasUpdate).toBe(true);
+    expect(preview.update?.version).toBe('1.0.2');
+  });
+
+  it('enforces signature on published releases while allowing empty signature on draft in mock store', async () => {
+    const draft = await mockAdminStore.createRelease({
+      platform: 'windows-x86_64',
+      version: '1.1.0',
+      minRequiredVersion: '1.0.0',
+      isForce: false,
+      releaseNotes: 'draft build',
+      ossObjectKey: 'assets/releases/windows-x86_64/1.1.0/setup.exe',
+      downloadUrl: 'oss://assets/releases/windows-x86_64/1.1.0/setup.exe',
+      ed25519Signature: '',
+      status: 'draft',
+    });
+    expect(draft.status).toBe('draft');
+
+    await expect(mockAdminStore.updateRelease(draft.id, { status: 'published' })).rejects.toThrow(
+      'Ed25519',
+    );
+
+    const checkNoUpdate = await mockAdminStore.previewReleaseCheck({
+      platform: 'windows-x86_64',
+      currentVersion: '1.0.0',
+    });
+    expect(checkNoUpdate.hasUpdate).toBe(false);
+
+    const checkHasUpdate = await mockAdminStore.previewReleaseCheck({
+      platform: 'windows-x86_64',
+      currentVersion: '0.9.0',
+    });
+    expect(checkHasUpdate.hasUpdate).toBe(true);
+    expect(checkHasUpdate.update?.isForce).toBe(true);
+  });
 });

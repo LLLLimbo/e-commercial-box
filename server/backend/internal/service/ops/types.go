@@ -95,6 +95,50 @@ type TauriUpdateResponse struct {
 	MinRequiredVersion string `json:"minRequiredVersion"`
 }
 
+type ReleaseUploadPresignRequest struct {
+	Platform    domain.ReleasePlatform `json:"platform"`
+	Version     string                 `json:"version"`
+	Filename    string                 `json:"filename"`
+	ContentType string                 `json:"contentType"`
+	FileSize    int64                  `json:"fileSize"`
+}
+
+type ReleaseUploadPresignResult struct {
+	ObjectKey   string            `json:"objectKey"`
+	UploadURL   string            `json:"uploadUrl"`
+	Headers     map[string]string `json:"headers"`
+	DownloadURL string            `json:"downloadUrl"`
+	ExpiresAt   time.Time         `json:"expiresAt"`
+}
+
+type ReleaseUploadResult struct {
+	ObjectKey   string `json:"objectKey"`
+	DownloadURL string `json:"downloadUrl"`
+	Filename    string `json:"filename"`
+	FileSize    int64  `json:"fileSize"`
+	SHA256      string `json:"sha256"`
+	ETag        string `json:"etag"`
+}
+
+type ReleaseDownloadInfo struct {
+	Exists      bool   `json:"exists"`
+	ObjectKey   string `json:"objectKey"`
+	DownloadURL string `json:"downloadUrl"`
+	FileSize    int64  `json:"fileSize"`
+	ETag        string `json:"etag"`
+	ContentType string `json:"contentType"`
+}
+
+type ReleaseCheckPreviewRequest struct {
+	Platform       domain.ReleasePlatform `json:"platform"`
+	CurrentVersion string                 `json:"currentVersion"`
+}
+
+type ReleaseCheckPreviewResponse struct {
+	HasUpdate bool                 `json:"hasUpdate"`
+	Update    *TauriUpdateResponse `json:"update"`
+}
+
 type SupportGroup struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`

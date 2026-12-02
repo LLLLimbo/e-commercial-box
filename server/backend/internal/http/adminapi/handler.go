@@ -80,6 +80,10 @@ func (h *Handler) registerOperatorRoutes(authed *gin.RouterGroup) {
 	op.DELETE("/announcements/:id", h.deleteAnnouncement)
 
 	op.POST("/releases", h.createRelease)
+	op.POST("/releases/upload-presign", h.presignReleaseUpload)
+	op.POST("/releases/upload", h.uploadReleaseArtifact)
+	op.POST("/releases/check-preview", h.checkReleasePreview)
+	op.GET("/releases/:id/download-url", h.getReleaseDownloadURL)
 	op.PUT("/releases/:id", h.updateRelease)
 	op.PATCH("/releases/:id", h.updateRelease)
 	op.DELETE("/releases/:id", h.deleteRelease)

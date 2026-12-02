@@ -28,7 +28,13 @@ import type {
   RedemptionBatch,
   RedemptionCodeItem,
   RedemptionCodeQuery,
+  ReleaseCheckPreviewRequest,
+  ReleaseCheckPreviewResponse,
+  ReleaseDownloadInfo,
   ReleasePlatform,
+  ReleaseUploadPresignRequest,
+  ReleaseUploadPresignResult,
+  ReleaseUploadResult,
   RunQuery,
   SupportGroupItem,
   SupportGroupSavePayload,
@@ -36,6 +42,7 @@ import type {
   UserQuery,
   UserStatus,
 } from '@/types/admin';
+import { compareSemVer, parseSemVer } from '@/utils/semver';
 import { AdminApiError } from './httpClient';
 
 const NOW = Date.now();
@@ -411,6 +418,19 @@ function createMockStore() {
       ed25519Signature: 'dW50cnVzdGVkIGNvbW1lbnQ6IG1hY29zIGFhcmNoNjQgc2ln...',
       status: 'published',
       publishedAt: daysAgo(5),
+    },
+    {
+      id: 'rel-003',
+      platform: 'macos-x86_64',
+      version: '1.0.1',
+      minRequiredVersion: '1.0.0',
+      isForce: false,
+      releaseNotes: 'Intel Mac 候选草稿版本，待补全签名后发布。',
+      ossObjectKey: 'assets/releases/macos-x86_64/1.0.1/ozon-toolbox_1.0.1_x64.app.tar.gz',
+      downloadUrl: 'oss://assets/releases/macos-x86_64/1.0.1/ozon-toolbox_1.0.1_x64.app.tar.gz',
+      ed25519Signature: '',
+      status: 'draft',
+      publishedAt: daysAgo(1),
     },
   ];
 
@@ -874,6 +894,9 @@ function createMockStore() {
     },
 
     async createRelease(payload: AppReleaseSavePayload): Promise<AppReleaseItem> {
+      if (payload.status === 'published' && !payload.ed25519Signature.trim()) {
+        throw new AdminApiError(400, 'SIGNATURE_REQUIRED', '发布状态必须填写 Ed25519 签名');
+      }
       const item: AppReleaseItem = {
         id: `rel-${Date.now()}`,
         ...payload,
@@ -884,17 +907,110 @@ function createMockStore() {
       return item;
     },
 
-    async updateRelease(id: string, payload: AppReleaseSavePayload): Promise<AppReleaseItem> {
+    async updateRelease(id: string, payload: Partial<AppReleaseSavePayload>): Promise<AppReleaseItem> {
       const idx = releases.findIndex((r) => r.id === id);
       if (idx === -1) throw new AdminApiError(404, 'NOT_FOUND', '版本不存在');
-      releases[idx] = { ...releases[idx], ...payload };
-      addAudit('RELEASE_UPDATE', 'app_release', id, { platform: payload.platform, version: payload.version });
-      return releases[idx];
+      const merged: AppReleaseItem = { ...releases[idx], ...payload };
+      if (merged.status === 'published' && !merged.ed25519Signature.trim()) {
+        throw new AdminApiError(400, 'SIGNATURE_REQUIRED', '发布状态必须填写 Ed25519 签名');
+      }
+      releases[idx] = merged;
+      addAudit('RELEASE_UPDATE', 'app_release', id, {
+        platform: merged.platform,
+        version: merged.version,
+        status: merged.status,
+      });
+      return merged;
     },
 
     async deleteRelease(id: string): Promise<void> {
       releases = releases.filter((r) => r.id !== id);
       addAudit('RELEASE_DELETE', 'app_release', id, {});
+    },
+
+    async presignReleaseUpload(payload: ReleaseUploadPresignRequest): Promise<ReleaseUploadPresignResult> {
+      if (!parseSemVer(payload.version)) {
+        throw new AdminApiError(400, 'INVALID_SEMVER', '版本号必须符合 SemVer 格式');
+      }
+      const objectKey = `assets/releases/${payload.platform}/${payload.version.trim()}/${payload.filename.trim()}`;
+      return {
+        objectKey,
+        uploadUrl: `https://mock-oss.example.com/${objectKey}?presign=put`,
+        headers: { 'Content-Type': payload.contentType || 'application/octet-stream' },
+        downloadUrl: `oss://${objectKey}`,
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      };
+    },
+
+    async uploadReleaseArtifact(
+      platform: ReleasePlatform,
+      version: string,
+      file: File,
+    ): Promise<ReleaseUploadResult> {
+      if (!parseSemVer(version)) {
+        throw new AdminApiError(400, 'INVALID_SEMVER', '请先填写合法 SemVer 版本号（如 1.0.1）');
+      }
+      const allowedExts = ['.exe', '.msi', '.dmg', '.zip', '.tar.gz', '.tgz', '.appimage', '.sig'];
+      const lower = file.name.toLowerCase();
+      if (!allowedExts.some((ext) => lower.endsWith(ext))) {
+        throw new AdminApiError(400, 'UNSUPPORTED_FILE', '仅支持 .exe/.msi/.dmg/.zip/.tar.gz/.tgz/.AppImage 安装包');
+      }
+      const objectKey = `assets/releases/${platform}/${version.trim()}/${file.name}`;
+      addAudit('RELEASE_UPLOAD', 'storage', objectKey, { fileSize: file.size });
+      return {
+        objectKey,
+        downloadUrl: `oss://${objectKey}`,
+        filename: file.name,
+        fileSize: file.size || 1024,
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        etag: `"mock-etag-${Date.now()}"`,
+      };
+    },
+
+    async getReleaseDownloadUrl(id: string): Promise<ReleaseDownloadInfo> {
+      const target = releases.find((r) => r.id === id);
+      if (!target) throw new AdminApiError(404, 'NOT_FOUND', '版本不存在');
+      const resolvedUrl = target.downloadUrl.startsWith('oss://')
+        ? `https://mock-oss.example.com/${target.ossObjectKey}?presign=get`
+        : target.downloadUrl;
+      return {
+        exists: Boolean(target.ossObjectKey),
+        objectKey: target.ossObjectKey,
+        downloadUrl: resolvedUrl,
+        fileSize: 48_234_496,
+        etag: '"mock-etag-verified"',
+        contentType: 'application/octet-stream',
+      };
+    },
+
+    async previewReleaseCheck(payload: ReleaseCheckPreviewRequest): Promise<ReleaseCheckPreviewResponse> {
+      if (!parseSemVer(payload.currentVersion)) {
+        throw new AdminApiError(400, 'INVALID_SEMVER', '模拟当前版本号必须为 SemVer（如 1.0.0）');
+      }
+      const published = releases
+        .filter((r) => r.platform === payload.platform && r.status === 'published')
+        .sort((a, b) => compareSemVer(b.version, a.version));
+      const latest = published[0];
+      if (!latest || compareSemVer(payload.currentVersion, latest.version) >= 0) {
+        return { hasUpdate: false, update: null };
+      }
+      const isForce =
+        latest.isForce || compareSemVer(payload.currentVersion, latest.minRequiredVersion) < 0;
+      const url = latest.downloadUrl.startsWith('oss://')
+        ? `https://mock-oss.example.com/${latest.ossObjectKey}?presign=get`
+        : latest.downloadUrl;
+      return {
+        hasUpdate: true,
+        update: {
+          version: latest.version,
+          notes: latest.releaseNotes,
+          pub_date: latest.publishedAt,
+          url,
+          signature: latest.ed25519Signature,
+          isForce,
+          minRequiredVersion: latest.minRequiredVersion,
+        },
+      };
     },
 
     async listSupportGroups(): Promise<SupportGroupItem[]> {

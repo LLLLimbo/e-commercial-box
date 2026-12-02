@@ -1,76 +1,108 @@
 import React, { useRef, useState } from 'react';
-import { PlusOutlined } from '@ant-design/icons';
+import { ExperimentOutlined, PlusOutlined } from '@ant-design/icons';
 import {
-  ModalForm,
   PageContainer,
-  ProFormSelect,
-  ProFormSwitch,
-  ProFormText,
-  ProFormTextArea,
   ProTable,
   type ActionType,
   type ProColumns,
 } from '@ant-design/pro-components';
 import { Button, Popconfirm, Segmented, Tag } from 'antd';
+import { ReleaseCheckModal } from '@/components/releases/ReleaseCheckModal';
+import { ReleaseDownloadModal } from '@/components/releases/ReleaseDownloadModal';
+import { ReleaseFormModal } from '@/components/releases/ReleaseFormModal';
+import {
+  ReleasePlatformSummary,
+} from '@/components/releases/ReleasePlatformSummary';
 import { adminApi } from '@/services/adminApi';
 import type {
   AppReleaseItem,
-  AppReleaseSavePayload,
+  ReleaseDownloadInfo,
   ReleasePlatform,
 } from '@/types/admin';
 import { formatDateTime } from '@/utils/format';
-import { buildSolidModalProps } from '@/utils/modal';
 import { notify } from '@/utils/notify';
-
-const PLATFORM_OPTIONS: Array<{ label: string; value: ReleasePlatform }> = [
-  { label: 'Windows x86_64', value: 'windows-x86_64' },
-  { label: 'macOS Apple Silicon (aarch64)', value: 'macos-aarch64' },
-  { label: 'macOS Intel (x86_64)', value: 'macos-x86_64' },
-];
 
 export const ReleasesPage: React.FC = () => {
   const actionRef = useRef<ActionType>();
   const [platformFilter, setPlatformFilter] = useState<'all' | ReleasePlatform>('all');
-  const [modalOpen, setModalOpen] = useState(false);
+  const [allReleases, setAllReleases] = useState<AppReleaseItem[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AppReleaseItem | null>(null);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [downloadTarget, setDownloadTarget] = useState<AppReleaseItem | null>(null);
+  const [downloadInfo, setDownloadInfo] = useState<ReleaseDownloadInfo | null>(null);
+
+  const reloadAll = async () => {
+    await actionRef.current?.reload();
+  };
+
+  const handleTogglePublish = async (record: AppReleaseItem) => {
+    if (record.status === 'draft' && !record.ed25519Signature.trim()) {
+      notify.warning('该草稿尚未填写 Ed25519 签名，请先编辑补全 .sig 签名后再发布');
+      setEditing(record);
+      setFormOpen(true);
+      return;
+    }
+    const nextStatus = record.status === 'published' ? 'draft' : 'published';
+    await adminApi.updateRelease(record.id, { status: nextStatus });
+    notify.success(nextStatus === 'published' ? '版本已发布生效' : '版本已撤回为草稿');
+    await reloadAll();
+  };
+
+  const handleInspectDownload = async (record: AppReleaseItem) => {
+    const info = await adminApi.getReleaseDownloadUrl(record.id);
+    setDownloadTarget(record);
+    setDownloadInfo(info);
+  };
 
   const handleDelete = async (id: string) => {
     await adminApi.deleteRelease(id);
     notify.success('版本记录已删除');
-    await actionRef.current?.reload();
+    await reloadAll();
   };
 
   const columns: ProColumns<AppReleaseItem>[] = [
     {
       title: '目标平台',
       dataIndex: 'platform',
+      width: 135,
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => <Tag color="blue">{record.platform}</Tag>,
     },
     {
       title: '版本号',
       dataIndex: 'version',
+      width: 84,
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => <strong>v{record.version}</strong>,
     },
     {
       title: '最低兼容版本',
       dataIndex: 'minRequiredVersion',
+      width: 118,
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => `v${record.minRequiredVersion}`,
     },
     {
       title: '强制更新',
       dataIndex: 'isForce',
+      width: 100,
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) =>
         record.isForce ? <Tag color="error">强制升级</Tag> : <Tag>可选更新</Tag>,
     },
     {
       title: 'OSS 长期路径',
       dataIndex: 'ossObjectKey',
+      width: 200,
       ellipsis: true,
       copyable: true,
     },
     {
       title: '状态',
       dataIndex: 'status',
+      width: 84,
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => (
         <Tag color={record.status === 'published' ? 'success' : 'default'}>
           {record.status === 'published' ? '已发布' : '草稿'}
@@ -80,19 +112,43 @@ export const ReleasesPage: React.FC = () => {
     {
       title: '发布时间',
       dataIndex: 'publishedAt',
+      width: 156,
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => formatDateTime(record.publishedAt),
     },
     {
       title: '操作',
       valueType: 'option',
+      width: 245,
+      fixed: 'right',
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => [
+        <Button
+          key="toggle-status"
+          type="link"
+          size="small"
+          style={{ paddingInline: 4 }}
+          onClick={() => void handleTogglePublish(record)}
+        >
+          {record.status === 'published' ? '撤回草稿' : '立即发布'}
+        </Button>,
+        <Button
+          key="verify-download"
+          type="link"
+          size="small"
+          style={{ paddingInline: 4 }}
+          onClick={() => void handleInspectDownload(record)}
+        >
+          校验/下载包
+        </Button>,
         <Button
           key="edit"
           type="link"
           size="small"
+          style={{ paddingInline: 4 }}
           onClick={() => {
             setEditing(record);
-            setModalOpen(true);
+            setFormOpen(true);
           }}
         >
           编辑
@@ -102,7 +158,7 @@ export const ReleasesPage: React.FC = () => {
           title="确认删除该版本记录？"
           onConfirm={() => void handleDelete(record.id)}
         >
-          <Button type="link" size="small" danger>
+          <Button type="link" size="small" danger style={{ paddingInline: 4 }}>
             删除
           </Button>
         </Popconfirm>,
@@ -121,125 +177,72 @@ export const ReleasesPage: React.FC = () => {
             setPlatformFilter(val as 'all' | ReleasePlatform);
             void actionRef.current?.reload();
           }}
-          options={[{ label: '全部平台', value: 'all' }, ...PLATFORM_OPTIONS]}
+          options={[
+            { label: '全部平台', value: 'all' },
+            { label: 'Windows x64', value: 'windows-x86_64' },
+            { label: 'macOS ARM64', value: 'macos-aarch64' },
+            { label: 'macOS Intel', value: 'macos-x86_64' },
+          ]}
         />,
       ]}
     >
+      <ReleasePlatformSummary releases={allReleases} />
+
       <ProTable<AppReleaseItem>
         actionRef={actionRef}
         rowKey="id"
         search={false}
+        scroll={{ x: 'max-content' }}
         params={{ platformFilter }}
         columns={columns}
         toolBarRender={() => [
+          <Button
+            key="check-preview"
+            icon={<ExperimentOutlined />}
+            onClick={() => setCheckOpen(true)}
+          >
+            测试更新检测
+          </Button>,
           <Button
             key="create"
             type="primary"
             icon={<PlusOutlined />}
             onClick={() => {
               setEditing(null);
-              setModalOpen(true);
+              setFormOpen(true);
             }}
           >
             新增版本元数据
           </Button>,
         ]}
         request={async () => {
-          const items = await adminApi.listReleases(
-            platformFilter === 'all' ? undefined : platformFilter,
-          );
-          return { data: items, total: items.length, success: true };
+          const all = await adminApi.listReleases();
+          setAllReleases(all);
+          const filtered =
+            platformFilter === 'all'
+              ? all
+              : all.filter((item) => item.platform === platformFilter);
+          return { data: filtered, total: filtered.length, success: true };
         }}
       />
 
-      <ModalForm<AppReleaseSavePayload>
-        title={editing ? `编辑版本 · ${editing.platform} v${editing.version}` : '新增双端发布版本'}
-        open={modalOpen}
-        modalProps={buildSolidModalProps(() => setModalOpen(false))}
-        initialValues={
-          editing ?? {
-            platform: 'windows-x86_64',
-            version: '1.0.0',
-            minRequiredVersion: '1.0.0',
-            isForce: false,
-            status: 'published',
-            ossObjectKey: 'assets/releases/windows-x86_64/1.0.0/ozon-toolbox-setup.nsis.zip',
-          }
-        }
-        onFinish={async (values) => {
-          const payload: AppReleaseSavePayload = {
-            ...values,
-            version: values.version.trim(),
-            minRequiredVersion: values.minRequiredVersion.trim(),
-            ossObjectKey: values.ossObjectKey.trim(),
-            downloadUrl: values.downloadUrl.trim(),
-            ed25519Signature: values.ed25519Signature.trim(),
-          };
-          if (editing) {
-            await adminApi.updateRelease(editing.id, payload);
-            notify.success('版本元数据已更新');
-          } else {
-            await adminApi.createRelease(payload);
-            notify.success('版本元数据已创建');
-          }
-          setModalOpen(false);
-          await actionRef.current?.reload();
-          return true;
+      <ReleaseFormModal
+        open={formOpen}
+        editing={editing}
+        onClose={() => setFormOpen(false)}
+        onSaved={reloadAll}
+      />
+
+      <ReleaseCheckModal open={checkOpen} onClose={() => setCheckOpen(false)} />
+
+      <ReleaseDownloadModal
+        release={downloadTarget}
+        info={downloadInfo}
+        onClose={() => {
+          setDownloadTarget(null);
+          setDownloadInfo(null);
         }}
-      >
-        <ProFormSelect
-          name="platform"
-          label="目标平台"
-          options={PLATFORM_OPTIONS}
-          rules={[{ required: true }]}
-        />
-        <ProFormText
-          name="version"
-          label="SemVer 版本号"
-          placeholder="例如：1.0.1"
-          rules={[{ required: true, message: '请输入版本号' }]}
-        />
-        <ProFormText
-          name="minRequiredVersion"
-          label="最低要求版本（低于此版本将触发 426 强制升级）"
-          placeholder="例如：1.0.0"
-          rules={[{ required: true, message: '请输入最低要求版本' }]}
-        />
-        <ProFormSwitch name="isForce" label="是否标记为强制更新" />
-        <ProFormText
-          name="ossObjectKey"
-          label="阿里云 OSS 长期对象路径"
-          placeholder="assets/releases/windows-x86_64/1.0.1/..."
-          rules={[{ required: true, message: '请输入 OSS 对象路径' }]}
-        />
-        <ProFormText
-          name="downloadUrl"
-          label="安装包下载地址（OSS / CDN URL）"
-          placeholder="https://oss.example.com/assets/releases/..."
-          rules={[{ required: true, message: '请输入下载地址' }]}
-        />
-        <ProFormTextArea
-          name="ed25519Signature"
-          label="Tauri Ed25519 更新签名（.sig 内容）"
-          fieldProps={{ rows: 2 }}
-          rules={[{ required: true, message: '请输入 Ed25519 签名' }]}
-        />
-        <ProFormSelect
-          name="status"
-          label="发布状态"
-          options={[
-            { label: '已发布 (published)', value: 'published' },
-            { label: '草稿 (draft)', value: 'draft' },
-          ]}
-          rules={[{ required: true }]}
-        />
-        <ProFormTextArea
-          name="releaseNotes"
-          label="更新日志（Release Notes）"
-          fieldProps={{ rows: 3 }}
-          rules={[{ required: true, message: '请输入更新说明' }]}
-        />
-      </ModalForm>
+      />
     </PageContainer>
   );
 };

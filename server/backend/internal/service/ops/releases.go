@@ -112,11 +112,14 @@ func validateRelease(r AppRelease) error {
 	if _, err := domain.CompareSemVer(r.MinRequiredVersion, "0.0.0"); err != nil {
 		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "invalid minRequiredVersion semver")
 	}
-	if r.DownloadURL == "" || r.Ed25519Signature == "" || r.OSSObjectKey == "" {
-		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "ossObjectKey, downloadUrl, and ed25519Signature are required")
+	if r.DownloadURL == "" || r.OSSObjectKey == "" {
+		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "ossObjectKey and downloadUrl are required")
 	}
 	if r.Status != "draft" && r.Status != "published" {
 		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "status must be draft or published")
+	}
+	if r.Status == "published" && r.Ed25519Signature == "" {
+		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "ed25519Signature is required for published releases")
 	}
 	return nil
 }

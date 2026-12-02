@@ -11,6 +11,7 @@ import { PackagesPage } from '@/pages/PackagesPage';
 import { PromptsPage } from '@/pages/PromptsPage';
 import { ProvidersPage } from '@/pages/ProvidersPage';
 import { RedemptionCodesPage } from '@/pages/RedemptionCodesPage';
+import { ReleasesPage } from '@/pages/ReleasesPage';
 import { SupportGroupsPage } from '@/pages/SupportGroupsPage';
 import { UsersPage } from '@/pages/UsersPage';
 import { clearAdminSession, getAdminToken, setMockModeEnabled } from '@/services/authStorage';
@@ -103,4 +104,65 @@ describe('Admin console core pages', () => {
     expect((await screen.findAllByText('Ozon 卖家交流 1 群')).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('桌面端侧边栏 & 弹窗效果预览')).toBeInTheDocument();
   });
+
+  it('renders ReleasesPage summary cards and toggles published/draft status', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ReleasesPage />, '/releases');
+
+    expect(await screen.findByText('Windows (x64)')).toBeInTheDocument();
+    expect(screen.getByText('macOS (Apple Silicon)')).toBeInTheDocument();
+    expect(screen.getByText('macOS (Intel)')).toBeInTheDocument();
+    expect(await screen.findByText('v1.0.1')).toBeInTheDocument();
+    expect(screen.getByText('暂无已发布版本')).toBeInTheDocument();
+
+    const withdrawBtns = await screen.findAllByRole('button', { name: '撤回草稿' });
+    await user.click(withdrawBtns[0]);
+    expect(await screen.findAllByRole('button', { name: '立即发布' })).toHaveLength(2);
+
+    const publishBtns = screen.getAllByRole('button', { name: '立即发布' });
+    await user.click(publishBtns[0]);
+    expect(await screen.findAllByRole('button', { name: '撤回草稿' })).toHaveLength(2);
+  }, 15000);
+
+  it('opens check-update simulator modal on ReleasesPage', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ReleasesPage />, '/releases');
+
+    await screen.findByText('v1.0.1');
+    await user.click(screen.getByRole('button', { name: /测试更新检测/ }));
+    expect(
+      await screen.findByText('测试客户端更新检测（Tauri v2 Updater 模拟）'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /执行检测模拟/ }));
+    expect(await screen.findByText('触发 426 强制升级')).toBeInTheDocument();
+  }, 15000);
+
+  it('opens download verify modal on ReleasesPage', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ReleasesPage />, '/releases');
+
+    const verifyBtns = await screen.findAllByRole('button', { name: '校验/下载包' });
+    await user.click(verifyBtns[0]);
+    expect(await screen.findByText('对象存在且可读')).toBeInTheDocument();
+  }, 15000);
+
+  it('opens upload/.sig modal and imports .sig signature on ReleasesPage', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ReleasesPage />, '/releases');
+
+    await screen.findByText('v1.0.1');
+    await user.click(screen.getByRole('button', { name: /新增版本元数据/ }));
+    expect(await screen.findByText('新增双端发布版本')).toBeInTheDocument();
+    expect(screen.getByText(/导入 \.sig 文件/)).toBeInTheDocument();
+
+    const sigInput = document.querySelector('input[type="file"][accept=".sig,.txt"]') as HTMLInputElement;
+    expect(sigInput).not.toBeNull();
+    const sigFile = new File(['minisign-test-signature-value'], 'app.sig', { type: 'text/plain' });
+    await user.upload(sigInput, sigFile);
+
+    await waitFor(() => {
+      const sigTextarea = screen.getByPlaceholderText(/草稿状态可选/) as HTMLTextAreaElement;
+      expect(sigTextarea.value).toBe('minisign-test-signature-value');
+    });
+  }, 15000);
 });

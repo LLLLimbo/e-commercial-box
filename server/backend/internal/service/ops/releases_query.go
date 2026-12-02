@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/service/storage"
 )
 
 // GetRelease fetches a single release by ID.
@@ -82,15 +83,31 @@ func (s *Service) CheckUpdate(ctx context.Context, platform domain.ReleasePlatfo
 	cmpMin, err := domain.CompareSemVer(currentVersion, latest.MinRequiredVersion)
 	isForce := latest.IsForce || (err == nil && cmpMin < 0)
 
+	downloadURL := latest.DownloadURL
+	if s.shouldPresignReleaseURL(latest) {
+		presigned, presignErr := s.storage.PresignedGetObject(ctx, latest.OSSObjectKey, time.Hour)
+		if presignErr != nil {
+			return nil, false, presignErr
+		}
+		downloadURL = presigned
+	}
+
 	return &TauriUpdateResponse{
 		Version:            latest.Version,
 		Notes:              latest.ReleaseNotes,
 		PubDate:            latest.PublishedAt.UTC().Format(time.RFC3339),
-		URL:                latest.DownloadURL,
+		URL:                downloadURL,
 		Signature:          latest.Ed25519Signature,
 		IsForce:            isForce,
 		MinRequiredVersion: latest.MinRequiredVersion,
 	}, true, nil
+}
+
+func (s *Service) shouldPresignReleaseURL(rel AppRelease) bool {
+	if s.storage == nil || !storage.IsPermanentAssetKey(rel.OSSObjectKey) {
+		return false
+	}
+	return rel.DownloadURL == "" || strings.HasPrefix(rel.DownloadURL, "oss://") || rel.DownloadURL == rel.OSSObjectKey
 }
 
 func (s *Service) latestPublishedRelease(ctx context.Context, platform domain.ReleasePlatform) (AppRelease, bool, error) {

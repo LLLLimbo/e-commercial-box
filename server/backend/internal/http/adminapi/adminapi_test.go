@@ -219,6 +219,98 @@ func TestAdminAPIHTTPIntegrationAndRBAC(t *testing.T) {
 	if prevData["assembledPrompt"] == "" || len(prevData["sections"].([]any)) == 0 {
 		t.Fatalf("expected assembledPrompt and sections, got: %+v", prevData)
 	}
+
+	// 7. Release artifact upload, presign, draft->publish validation, download-url, check-preview & RBAC
+	w = doReq(t, router, http.MethodPost, "/admin/api/v1/releases/upload-presign", map[string]any{
+		"platform": "windows-x86_64", "version": "7.1.0", "filename": "setup.exe", "fileSize": 1024,
+	}, vwHdr)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("viewer release presign expected 403, got %d", w.Code)
+	}
+
+	if objStore != nil {
+		_, _ = db.Pool().Exec(ctx, `DELETE FROM app_releases WHERE platform = 'windows-x86_64' AND version = '7.1.0'`)
+		w = doReq(t, router, http.MethodPost, "/admin/api/v1/releases/upload-presign", map[string]any{
+			"platform": "windows-x86_64", "version": "7.1.0", "filename": "setup.exe", "fileSize": 1024,
+		}, saHdr)
+		if w.Code != http.StatusOK || decodeMap(t, w.Body.Bytes())["data"].(map[string]any)["uploadUrl"] == "" {
+			t.Fatalf("presign release upload expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+
+		w = uploadReleaseMultipart(t, router, saHdr, "windows-x86_64", "7.1.0", "setup.exe", []byte("fake-exe-installer-payload"))
+		if w.Code != http.StatusOK {
+			t.Fatalf("upload release artifact expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+		upData := decodeMap(t, w.Body.Bytes())["data"].(map[string]any)
+		objKey := upData["objectKey"].(string)
+		dlURL := upData["downloadUrl"].(string)
+
+		w = doReq(t, router, http.MethodPost, "/admin/api/v1/releases", map[string]any{
+			"platform": "windows-x86_64", "version": "7.1.0", "minRequiredVersion": "7.0.0",
+			"isForce": false, "releaseNotes": "draft notes", "ossObjectKey": objKey,
+			"downloadUrl": dlURL, "ed25519Signature": "", "status": "draft",
+		}, saHdr)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create draft release expected 201, got %d: %s", w.Code, w.Body.String())
+		}
+		draftID := decodeMap(t, w.Body.Bytes())["data"].(map[string]any)["id"].(string)
+		defer func() { _, _ = db.Pool().Exec(ctx, `DELETE FROM app_releases WHERE id = $1`, draftID) }()
+
+		w = doReq(t, router, http.MethodPut, "/admin/api/v1/releases/"+draftID, map[string]any{"status": "published"}, saHdr)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("publishing draft without signature expected 400, got %d: %s", w.Code, w.Body.String())
+		}
+
+		w = doReq(t, router, http.MethodPut, "/admin/api/v1/releases/"+draftID, map[string]any{
+			"status": "published", "ed25519Signature": "sig-710",
+		}, saHdr)
+		if w.Code != http.StatusOK {
+			t.Fatalf("publishing release with signature expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+
+		w = doReq(t, router, http.MethodGet, "/admin/api/v1/releases/"+draftID+"/download-url", nil, saHdr)
+		if w.Code != http.StatusOK || decodeMap(t, w.Body.Bytes())["data"].(map[string]any)["exists"] != true {
+			t.Fatalf("download-url expected exists=true, got %d: %s", w.Code, w.Body.String())
+		}
+
+		w = doReq(t, router, http.MethodPost, "/admin/api/v1/releases/check-preview", map[string]any{
+			"platform": "windows-x86_64", "currentVersion": "6.9.0",
+		}, saHdr)
+		if w.Code != http.StatusOK || decodeMap(t, w.Body.Bytes())["data"].(map[string]any)["hasUpdate"] != true {
+			t.Fatalf("check-preview expected hasUpdate=true, got %d: %s", w.Code, w.Body.String())
+		}
+
+		w = doReq(t, router, http.MethodPost, "/admin/api/v1/releases/check-preview", map[string]any{
+			"platform": "windows-x86_64", "currentVersion": "7.1.0",
+		}, saHdr)
+		prevNone := decodeMap(t, w.Body.Bytes())["data"].(map[string]any)
+		if w.Code != http.StatusOK || prevNone["hasUpdate"] != false || prevNone["update"] != nil {
+			t.Fatalf("check-preview up-to-date expected hasUpdate=false update=nil, got %d: %s", w.Code, w.Body.String())
+		}
+	}
+}
+
+func uploadReleaseMultipart(t *testing.T, router http.Handler, headers map[string]string, platform, version, filename string, payload []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("platform", platform)
+	_ = mw.WriteField("version", version)
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fw.Write(payload)
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/v1/releases/upload", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
 }
 
 func loginAdminHTTP(t *testing.T, router http.Handler, username, password string) string {
