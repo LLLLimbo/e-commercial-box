@@ -47,30 +47,21 @@ jobs:
         working-directory: toolbox
         run: npm ci || npm install
 
-      - name: Prepare Tauri build arguments
-        id: tauri_cfg
+      - name: Build Tauri bundle (signed when TAURI_SIGNING_PRIVATE_KEY secret is configured)
+        working-directory: toolbox
         shell: bash
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           if [ "$HAS_SIGNING_KEY" = "true" ]; then
-            echo "args=--target ${{ matrix.target }} --verbose" >> "$GITHUB_OUTPUT"
+            npx tauri build --target "${{ matrix.target }}" --verbose
           else
-            NOSIGN_CFG="${RUNNER_TEMP//\\//}/tauri-nosign.json"
-            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > "$NOSIGN_CFG"
-            echo "args=--target ${{ matrix.target }} --verbose --config $NOSIGN_CFG" >> "$GITHUB_OUTPUT"
+            trap 'rm -f src-tauri/tauri.nosign.conf.json' EXIT
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > src-tauri/tauri.nosign.conf.json
+            npx tauri build --target "${{ matrix.target }}" --verbose --config src-tauri/tauri.nosign.conf.json
           fi
-
-      - name: Build Tauri bundle (signed when TAURI_SIGNING_PRIVATE_KEY secret is configured)
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          projectPath: toolbox
-          tauriScript: npm run tauri --
-          args: ${{ steps.tauri_cfg.outputs.args }}
 
       - name: Upload installer bundle artifacts
         uses: actions/upload-artifact@v4
