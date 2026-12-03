@@ -24,7 +24,12 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
   onSelectSupportGroup,
 }) => {
   const runningProjects = projects.filter(
-    (p) => p.runStatus === 'RUNNING' || p.runStatus === 'WAITING_INPUT' || p.runStatus === 'WAITING_PROMPTS',
+    (p) =>
+      p.runStatus === 'PENDING' ||
+      p.runStatus === 'RUNNING' ||
+      p.runStatus === 'WAITING_INPUT' ||
+      p.runStatus === 'WAITING_PROMPTS' ||
+      p.sections.some((s) => s.status === 'queued' || s.status === 'generating'),
   );
 
   if (collapsed) {

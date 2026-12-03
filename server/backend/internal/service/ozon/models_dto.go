@@ -163,20 +163,22 @@ type SectionProgressDTO struct {
 
 // RunDTO is the strictly sanitized generation run state returned to clients (ZERO prompts or frozen rules).
 type RunDTO struct {
-	ID            string               `json:"id"`
-	ProjectID     string               `json:"projectId"`
-	RunType       domain.RunType       `json:"runType"`
-	Status        domain.RunStatus     `json:"status"`
-	Stage         string               `json:"stage"`
-	ReservedQuota int                  `json:"reservedQuota"`
-	DeductedQuota int                  `json:"deductedQuota"`
-	ErrorCode     string               `json:"errorCode,omitempty"`
-	ErrorMessage  string               `json:"errorMessage,omitempty"`
-	MissingFields []MissingFieldDTO    `json:"missingFields,omitempty"`
-	Sections      []SectionDTO         `json:"sections,omitempty"`
-	Images        []SectionProgressDTO `json:"images"`
-	CreatedAt     time.Time            `json:"createdAt"`
-	UpdatedAt     time.Time            `json:"updatedAt"`
+	ID              string               `json:"id"`
+	ProjectID       string               `json:"projectId"`
+	RunType         domain.RunType       `json:"runType"`
+	TargetSectionID *string              `json:"targetSectionId,omitempty"`
+	Status          domain.RunStatus     `json:"status"`
+	Stage           string               `json:"stage"`
+	QueuePosition   int                  `json:"queuePosition,omitempty"`
+	ReservedQuota   int                  `json:"reservedQuota"`
+	DeductedQuota   int                  `json:"deductedQuota"`
+	ErrorCode       string               `json:"errorCode,omitempty"`
+	ErrorMessage    string               `json:"errorMessage,omitempty"`
+	MissingFields   []MissingFieldDTO    `json:"missingFields,omitempty"`
+	Sections        []SectionDTO         `json:"sections,omitempty"`
+	Images          []SectionProgressDTO `json:"images"`
+	CreatedAt       time.Time            `json:"createdAt"`
+	UpdatedAt       time.Time            `json:"updatedAt"`
 }
 
 // ConfirmCopyPageInput carries sanitized editable Russian copy and override note per section.

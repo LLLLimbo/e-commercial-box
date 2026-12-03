@@ -21,17 +21,32 @@ func (s *Service) executeRun(runID string) {
 	if err != nil || !ok {
 		return
 	}
+	run, err := s.loadRunInternal(ctx, runID)
+	if err != nil || run == nil {
+		_ = s.repo.ReleaseLease(ctx, runID, leaseTok)
+		return
+	}
+	s.executeClaimedRun(run, leaseTok)
+}
+
+func (s *Service) executeClaimedRun(run *RunRow, leaseTok string) {
+	ctx := context.Background()
 	hbCtx, stopHB := context.WithCancel(ctx)
 	defer func() {
 		stopHB()
-		_ = s.repo.ReleaseLease(ctx, runID, leaseTok)
+		_ = s.repo.ReleaseLease(ctx, run.ID, leaseTok)
 	}()
-	go s.runLeaseHeartbeat(hbCtx, runID, leaseTok)
+	go s.runLeaseHeartbeat(hbCtx, run.ID, leaseTok)
 
-	run, err := s.loadRunInternal(ctx, runID)
-	if err != nil || run == nil {
-		return
+	var secID string
+	if run.TargetSectionID != nil {
+		secID = *run.TargetSectionID
 	}
+	s.broker.Publish(run.ID, RunEvent{
+		Type: "stage_changed", RunID: run.ID, Status: string(domain.RunStatusRunning),
+		Stage: run.Stage, SectionID: secID,
+	})
+
 	proj, err := s.repo.GetProject(ctx, run.UserID, run.ProjectID)
 	if err != nil || proj == nil {
 		return
@@ -47,10 +62,15 @@ func (s *Service) executeRun(runID string) {
 		return
 	}
 
-	if paused := s.advanceWorkflowStages(ctx, run, proj, sources); paused {
-		return
+	switch run.RunType {
+	case domain.RunTypeRepaint, domain.RunTypeReplay, domain.RunTypeRecompose:
+		s.executeRefineRun(ctx, run, proj, sources)
+	default:
+		if paused := s.advanceWorkflowStages(ctx, run, proj, sources); paused {
+			return
+		}
+		s.finalizeRunState(ctx, run)
 	}
-	s.finalizeRunState(ctx, run)
 }
 
 func (s *Service) advanceWorkflowStages(ctx context.Context, run *RunRow, proj *ProjectRow, sources map[string]NormalizedImage) bool {

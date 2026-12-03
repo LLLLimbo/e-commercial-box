@@ -45,6 +45,9 @@ func TestLoadFromEnvValidRustFSDefaults(t *testing.T) {
 	if len(cfg.Crypto.AESGCMKey) != 32 {
 		t.Fatalf("expected 32-byte AES key, got %d", len(cfg.Crypto.AESGCMKey))
 	}
+	if cfg.Queue.Workers != 3 || cfg.Queue.PollInterval != time.Second || cfg.Queue.MaxActiveRunsPerUser != 5 {
+		t.Fatalf("unexpected queue defaults: %+v", cfg.Queue)
+	}
 }
 
 func TestLoadFromEnvAliyunOSSDefaults(t *testing.T) {

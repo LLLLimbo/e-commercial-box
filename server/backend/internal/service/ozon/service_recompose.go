@@ -6,32 +6,25 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/google/uuid"
-
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/provider"
 )
 
-// RecomposeHeroSection regenerates a catalog_main hero image with >=2 visual differences while keeping copy & identity.
-func (s *Service) RecomposeHeroSection(ctx context.Context, userID, sectionID, instruction, idemKey string) (RefineResult, error) {
-	proj, sec, internal, sources, err := s.loadEditableSectionContext(ctx, userID, sectionID)
+// RecomposeHeroSection enqueues an async catalog_main hero regeneration with >=2 visual differences while keeping copy & identity.
+func (s *Service) RecomposeHeroSection(ctx context.Context, userID, sectionID, instruction, idemKey string) (RunDTO, error) {
+	if dto, ok, err := s.findExistingRefineRun(ctx, userID, idemKey); err != nil || ok {
+		return dto, err
+	}
+	proj, sec, _, err := s.validateEditableSectionForRefine(ctx, userID, sectionID)
 	if err != nil {
-		return RefineResult{}, err
+		return RunDTO{}, err
 	}
 	if sec.ImageRole != string(domain.ImageRoleCatalogMain) {
-		return RefineResult{}, domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "recompose is only available for catalog_main hero")
+		return RunDTO{}, domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "recompose is only available for catalog_main hero")
 	}
-	runID := uuid.NewString()
-	if err := s.ledger.Reserve(ctx, userID, runID, 1, "reserve:"+idemKey); err != nil {
-		return RefineResult{}, err
-	}
-
-	prompt, err := s.planRecomposedHeroPrompt(ctx, proj, sec, internal, sources, instruction)
-	if err != nil {
-		_ = s.ledger.Release(ctx, userID, runID, 1, "release:"+idemKey, "主图换构图失败释放额度")
-		return RefineResult{}, err
-	}
-	return s.executeSingleImageRefine(ctx, userID, proj, sec, runID, idemKey, prompt, nil, sources)
+	return s.enqueueRefineRun(ctx, userID, proj, sec, domain.RunTypeRecompose, idemKey, &RefineCheckpoint{
+		Instruction: instruction,
+	})
 }
 
 func (s *Service) planRecomposedHeroPrompt(

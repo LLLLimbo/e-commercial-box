@@ -104,6 +104,12 @@ type SectionImageProgress struct {
 	QuotaReleased  bool                   `json:"quotaReleased,omitempty"`
 }
 
+// RefineCheckpoint stores server-internal instructions for single-image refine runs.
+type RefineCheckpoint struct {
+	Instruction string `json:"instruction,omitempty"`
+	BaseAssetID string `json:"baseAssetId,omitempty"`
+}
+
 // RunCheckpoint stores server-internal V4 workflow recovery state.
 type RunCheckpoint struct {
 	WorkflowVersion int                    `json:"workflowVersion"`
@@ -115,6 +121,7 @@ type RunCheckpoint struct {
 	PromptsApproved bool                   `json:"promptsApproved,omitempty"`
 	Images          []SectionImageProgress `json:"images,omitempty"`
 	ReleasedTotal   int                    `json:"releasedTotal,omitempty"`
+	Refine          *RefineCheckpoint      `json:"refine,omitempty"`
 }
 
 // RunRow mirrors generation_runs.
@@ -125,6 +132,7 @@ type RunRow struct {
 	IdempotencyKey  string
 	RunType         domain.RunType
 	TargetSectionID *string
+	Priority        int
 	Status          domain.RunStatus
 	Stage           string
 	RuleVersion     int

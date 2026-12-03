@@ -39,8 +39,15 @@ func (s *Service) toRunDTO(ctx context.Context, run RunRow) RunDTO {
 	if run.Status == domain.RunStatusWaitingPrompts {
 		secs = s.loadWaitingSectionsDTO(ctx, run.ProjectID)
 	}
+	var queuePos int
+	if run.Status == domain.RunStatusPending && run.LeaseToken == nil {
+		if pos, err := s.repo.GetQueuePosition(ctx, run); err == nil {
+			queuePos = pos
+		}
+	}
 	return RunDTO{
-		ID: run.ID, ProjectID: run.ProjectID, RunType: run.RunType, Status: run.Status, Stage: run.Stage,
+		ID: run.ID, ProjectID: run.ProjectID, RunType: run.RunType, TargetSectionID: run.TargetSectionID,
+		Status: run.Status, Stage: run.Stage, QueuePosition: queuePos,
 		ReservedQuota: run.ReservedQuota, DeductedQuota: run.DeductedQuota,
 		ErrorCode: run.ErrorCode, ErrorMessage: run.ErrorMessage,
 		MissingFields: run.Checkpoint.MissingFields, Sections: secs, Images: imgs,

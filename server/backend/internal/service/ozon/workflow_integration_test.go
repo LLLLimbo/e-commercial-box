@@ -256,10 +256,18 @@ func TestOzonEndToEndPG17RustFSFailoverUncertainAnd7DayGate(t *testing.T) {
 
 	gw := router.NewGateway(router.NewPGStore(db.Pool()), aesKey, router.DefaultCircuitConfig(), &http.Client{Timeout: 80 * time.Millisecond}, nil)
 	ledger := newTestLedger(0)
-	svc := NewService(db, s3, gw, ledger, &http.Client{Timeout: 5 * time.Second})
+	svc := NewService(db, s3, gw, ledger, &http.Client{Timeout: 5 * time.Second}).WithQueueConfig(QueueConfig{
+		Workers: 2, PollInterval: 20 * time.Millisecond, MaxActiveRunsPerUser: 5,
+	})
 	if err := svc.EnsureSeeded(ctx); err != nil {
 		t.Fatalf("EnsureSeeded: %v", err)
 	}
+	wCtx, wCancel := context.WithCancel(context.Background())
+	svc.StartQueueWorkers(wCtx)
+	t.Cleanup(func() {
+		wCancel()
+		svc.WaitQueueWorkers(5 * time.Second)
+	})
 
 	now := time.Now().UTC()
 	svc.WithNow(func() time.Time { return now })
@@ -374,11 +382,31 @@ func TestOzonEndToEndPG17RustFSFailoverUncertainAnd7DayGate(t *testing.T) {
 	}
 
 	// 4.5 Test Recompose, Repaint, ActivateVersion, and Clone (history avoidance) before 7-day expiry
-	if _, err := svc.RecomposeHeroSection(ctx, userID, finalRun.Images[0].SectionID, "close up", "idem-recomp-1"); err != nil {
+	waitRunDone := func(runID string) RunDTO {
+		dl := time.Now().Add(6 * time.Second)
+		for time.Now().Before(dl) {
+			r, gerr := svc.GetRun(ctx, userID, proj.ID, runID)
+			if gerr == nil && (r.Status == domain.RunStatusCompleted || r.Status == domain.RunStatusFailed || r.Status == domain.RunStatusPartial) {
+				return r
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for refine run %s", runID)
+		return RunDTO{}
+	}
+	recompRun, err := svc.RecomposeHeroSection(ctx, userID, finalRun.Images[0].SectionID, "close up", "idem-recomp-1")
+	if err != nil {
 		t.Fatalf("RecomposeHeroSection: %v", err)
 	}
-	if _, err := svc.RepaintSection(ctx, userID, finalRun.Images[0].SectionID, "remove cup shadow", "idem-repaint-1"); err != nil {
+	if res := waitRunDone(recompRun.ID); res.Status != domain.RunStatusCompleted {
+		t.Fatalf("RecomposeHeroSection run failed: %+v", res)
+	}
+	repaintRun, err := svc.RepaintSection(ctx, userID, finalRun.Images[0].SectionID, "remove cup shadow", "idem-repaint-1")
+	if err != nil {
 		t.Fatalf("RepaintSection: %v", err)
+	}
+	if res := waitRunDone(repaintRun.ID); res.Status != domain.RunStatusCompleted {
+		t.Fatalf("RepaintSection run failed: %+v", res)
 	}
 	if _, err := svc.ActivateSectionVersion(ctx, userID, finalRun.Images[0].SectionID, *finalRun.Images[0].AssetID); err != nil {
 		t.Fatalf("ActivateSectionVersion: %v", err)

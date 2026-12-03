@@ -24,6 +24,13 @@ type Config struct {
 	Auth    AuthConfig
 	Crypto  CryptoConfig
 	SMS     SMSConfig
+	Queue   QueueConfig
+}
+
+type QueueConfig struct {
+	Workers              int
+	PollInterval         time.Duration
+	MaxActiveRunsPerUser int
 }
 
 type AppConfig struct {
@@ -94,6 +101,7 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.Crypto = CryptoConfig{AESGCMKey: aesKey}
 	cfg.SMS = loadSMSConfig(lookup)
+	cfg.Queue = loadQueueConfig(lookup)
 
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -170,5 +178,25 @@ func loadSMSConfig(lookup func(string) (string, bool)) SMSConfig {
 		SignName:             firstNonEmpty(lookup, "SMS_SIGN_NAME", "ALIYUN_SMS_SIGN_NAME"),
 		RegisterTemplateCode: firstNonEmpty(lookup, "SMS_REGISTER_TEMPLATE_CODE", "ALIYUN_SMS_REGISTER_TEMPLATE_CODE"),
 		ResetTemplateCode:    firstNonEmpty(lookup, "SMS_RESET_TEMPLATE_CODE", "ALIYUN_SMS_RESET_TEMPLATE_CODE"),
+	}
+}
+
+func loadQueueConfig(lookup func(string) (string, bool)) QueueConfig {
+	workers := getIntEnv(lookup, "QUEUE_WORKERS", 3)
+	if workers < 1 {
+		workers = 1
+	}
+	poll := getDurationEnv(lookup, "QUEUE_POLL_INTERVAL", time.Second)
+	if poll < 100*time.Millisecond {
+		poll = 100 * time.Millisecond
+	}
+	maxActive := getIntEnv(lookup, "QUEUE_MAX_ACTIVE_PER_USER", 5)
+	if maxActive < 1 {
+		maxActive = 1
+	}
+	return QueueConfig{
+		Workers:              workers,
+		PollInterval:         poll,
+		MaxActiveRunsPerUser: maxActive,
 	}
 }

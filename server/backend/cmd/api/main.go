@@ -96,8 +96,11 @@ func run() error {
 		return err
 	}
 
+	services.Ozon.StartQueueWorkers(ctx)
 	go services.Ozon.StartReconciler(ctx, ozon.DefaultReconcileInterval)
-	return serveHTTP(ctx, cfg.App.HTTPAddr, cfg.App.Env, buildAppRouter(services))
+	err = serveHTTP(ctx, cfg.App.HTTPAddr, cfg.App.Env, buildAppRouter(services))
+	services.Ozon.WaitQueueWorkers(15 * time.Second)
+	return err
 }
 
 func buildAppRouter(s appServices) *gin.Engine {
@@ -135,7 +138,11 @@ func initServices(ctx context.Context, cfg config.Config, db *pg.DB, s3Store *st
 
 	gw := router.NewGateway(router.NewPGStore(db.Pool()), cfg.Crypto.AESGCMKey, router.DefaultCircuitConfig(), nil, nil)
 	ledger := ozonLedgerBridge{billing: billingSvc, adapter: billingSvc.OzonAdapter()}
-	ozonSvc := ozon.NewService(db, s3Store, gw, ledger, nil)
+	ozonSvc := ozon.NewService(db, s3Store, gw, ledger, nil).WithQueueConfig(ozon.QueueConfig{
+		Workers:              cfg.Queue.Workers,
+		PollInterval:         cfg.Queue.PollInterval,
+		MaxActiveRunsPerUser: cfg.Queue.MaxActiveRunsPerUser,
+	})
 
 	if err := errors.Join(ozonSvc.EnsureSeeded(ctx), seedDefaultAdmin(ctx, cfg, adminSvc)); err != nil {
 		return appServices{}, err

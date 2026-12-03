@@ -29,7 +29,6 @@ import {
   setAuthSession,
 } from '@/services/httpTransport';
 import {
-  applyBackendRefineResult,
   applyBackendRunDTO,
   applyBackendRunEvent,
   assertSanitizedPayload,
@@ -47,7 +46,6 @@ import {
   type BackendLedgerEntry,
   type BackendProjectDetail,
   type BackendProjectListItem,
-  type BackendRefineResult,
   type BackendRunDTO,
   type BackendRunEvent,
   type BackendSupportGroup,
@@ -817,6 +815,26 @@ export const apiClient = {
     return { project: updated, quota: newQuota, ledger: newLedger };
   },
 
+  async advanceQueuedSectionSlot(projectId: string, sectionId: string): Promise<ProjectRecord | null> {
+    const state = loadSandboxState();
+    const target = state.projects.find((p) => p.id === projectId);
+    if (!target) return null;
+    const updated: ProjectRecord = {
+      ...target,
+      sections: target.sections.map((s) =>
+        s.id === sectionId && s.status === 'queued'
+          ? { ...s, status: 'generating' as const, queuePosition: undefined }
+          : s,
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+    saveSandboxState({
+      ...state,
+      projects: state.projects.map((p) => (p.id === projectId ? updated : p)),
+    });
+    return updated;
+  },
+
   async regenerateSection(
     project: ProjectRecord,
     sectionId: string,
@@ -825,22 +843,12 @@ export const apiClient = {
   ): Promise<{ project: ProjectRecord; quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
     if (await isLiveBackendEnabled()) {
       const endpoint = `/api/v1/sections/${sectionId}/${mode}`;
-      const res = await apiRequest<BackendRefineResult>(endpoint, {
+      const run = await apiRequest<BackendRunDTO>(endpoint, {
         method: 'POST',
         body: JSON.stringify(mode === 'replay' ? {} : { instruction: instruction || '' }),
       });
-      assertSanitizedPayload(res);
-      if (res.downloadUrl && res.asset?.id) {
-        const uid = getAuthSession().userId || project.userId;
-        await tauriBridge.cacheStoreFromUrl({
-          userId: uid,
-          projectId: project.id,
-          assetId: res.asset.id,
-          url: res.downloadUrl,
-          cloudExpiresAt: Math.floor(new Date(res.asset.expiresAt || project.expiresAt).getTime() / 1000),
-        });
-      }
-      const updatedProject = applyBackendRefineResult(project, res);
+      assertSanitizedPayload(run);
+      const updatedProject = applyBackendRunDTO(project, run);
       const snap = await this.getQuotaSnapshot();
       return { project: updatedProject, quota: snap.quota, ledger: snap.ledger };
     }
@@ -876,14 +884,16 @@ export const apiClient = {
       projectName: target.name,
     };
 
+    const queuedCount = target.sections.filter((s) => s.status === 'queued' || s.status === 'generating').length;
     const updated: ProjectRecord = {
       ...target,
-      runStatus: 'RUNNING',
       sections: target.sections.map((s) =>
         s.id === sectionId
           ? {
               ...s,
-              status: 'generating',
+              status: 'queued' as const,
+              activeRunId: `sandbox-refine-${sectionId}-${Date.now()}`,
+              queuePosition: queuedCount + 1,
               userOverrideNote: instruction || s.userOverrideNote,
               failureReason: undefined,
             }

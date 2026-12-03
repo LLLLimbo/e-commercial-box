@@ -541,4 +541,130 @@ describe('Stage 6 Live API DTO Mapping & Zero-Prompt Guards', () => {
     expect(sec.versions[1].imageUrl).toBe('https://cdn.example/refined-v2.png');
     expect(sec.status).toBe('ready');
   });
+
+  it('handles async queued single-image refine RunDTO, SSE transitions, and non-blocking ResultStudioView', () => {
+    const baseProj = makeSampleProject({
+      runId: 'run-create-done',
+      runStatus: 'COMPLETED',
+      sections: [
+        ...makeSampleProject().sections,
+        {
+          id: 'sec-2',
+          orderIndex: 1,
+          kind: 'DETAIL',
+          imageRole: 'rich_detail',
+          title: '详情 · 保温结构',
+          objective: '展示内胆结构',
+          buyerQuestion: '内胆材质？',
+          editableCopy: 'Нержавеющая сталь 304',
+          userOverrideNote: '',
+          referenceAssetIds: ['ref-1'],
+          referenceFileNames: ['cup.png'],
+          saleQuantityNote: '1件',
+          factsTags: ['304'],
+          status: 'ready',
+          currentAssetId: 'ast-2',
+          versions: [
+            {
+              assetId: 'ast-2',
+              versionNumber: 1,
+              imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
+              isCached: true,
+              width: 900,
+              height: 1200,
+              ratioValid: true,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        },
+      ],
+    });
+
+    const queuedProj = applyBackendRunDTO(baseProj, {
+      id: 'run-repaint-1',
+      projectId: baseProj.id,
+      runType: 'repaint',
+      targetSectionId: 'sec-1',
+      status: 'PENDING',
+      stage: 'QUEUED',
+      queuePosition: 2,
+      images: [
+        {
+          sectionId: 'sec-1',
+          orderIndex: 0,
+          kind: 'HERO',
+          imageRole: 'catalog_main',
+          title: '主图 · 核心卖点',
+          state: 'pending',
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    expect(queuedProj.runId).toBe('run-create-done');
+    expect(queuedProj.runStatus).toBe('COMPLETED');
+    expect(queuedProj.sections[0].status).toBe('queued');
+    expect(queuedProj.sections[0].activeRunId).toBe('run-repaint-1');
+    expect(queuedProj.sections[0].queuePosition).toBe(2);
+    expect(queuedProj.sections[1].status).toBe('ready');
+
+    const { rerender } = render(
+      <ResultStudioView
+        project={queuedProj}
+        onBackToLibrary={vi.fn()}
+        onCloneNewSet={vi.fn()}
+        onRegenerateSection={vi.fn().mockResolvedValue(undefined)}
+        onActivateVersion={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(screen.getByTestId('canvas-queued').textContent).toContain('第 2 位');
+    expect(screen.getByRole('button', { name: /排队中 · 第 2 位/ })).toBeDisabled();
+
+    // Switching to section 2 remains completely non-blocking and actionable
+    fireEvent.click(screen.getByText('2. 详情'));
+    expect(screen.getByRole('button', { name: /按原方案重新生成/ })).toBeEnabled();
+
+    const runningProj = applyBackendRunEvent(queuedProj, {
+      type: 'stage_changed',
+      runId: 'run-repaint-1',
+      status: 'RUNNING',
+      stage: 'GENERATE',
+      sectionId: 'sec-1',
+      timestamp: new Date().toISOString(),
+    });
+    expect(runningProj.sections[0].status).toBe('generating');
+    expect(runningProj.sections[0].queuePosition).toBeUndefined();
+
+    const doneProj = applyBackendRunEvent(runningProj, {
+      type: 'image_ready',
+      runId: 'run-repaint-1',
+      status: 'RUNNING',
+      stage: 'GENERATE',
+      sectionId: 'sec-1',
+      assetId: 'ast-v2',
+      downloadUrl: 'https://cdn.example/v2.png',
+      width: 900,
+      height: 1200,
+      ratioValid: true,
+      timestamp: new Date().toISOString(),
+    });
+    expect(doneProj.sections[0].status).toBe('ready');
+    expect(doneProj.sections[0].activeRunId).toBeUndefined();
+    expect(doneProj.sections[0].currentAssetId).toBe('ast-v2');
+    expect(doneProj.sections[0].versions).toHaveLength(2);
+
+    rerender(
+      <ResultStudioView
+        project={doneProj}
+        onBackToLibrary={vi.fn()}
+        onCloneNewSet={vi.fn()}
+        onRegenerateSection={vi.fn().mockResolvedValue(undefined)}
+        onActivateVersion={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    fireEvent.click(screen.getByText('1. 主图'));
+    expect(screen.getByRole('button', { name: /换构图重新生成/ })).toBeEnabled();
+  });
 });

@@ -141,10 +141,18 @@ func setupStage6E2E(t *testing.T) *e2eEnv {
 		nil,
 	)
 	ledger := ozonLedgerBridge{billing: billingSvc, adapter: billingSvc.OzonAdapter()}
-	ozonSvc := ozon.NewService(db, s3Adapter, gw, ledger, &http.Client{Timeout: 80 * time.Millisecond})
+	ozonSvc := ozon.NewService(db, s3Adapter, gw, ledger, &http.Client{Timeout: 80 * time.Millisecond}).WithQueueConfig(ozon.QueueConfig{
+		Workers: 2, PollInterval: 20 * time.Millisecond, MaxActiveRunsPerUser: 5,
+	})
 	if err := ozonSvc.EnsureSeeded(ctx); err != nil {
 		t.Fatalf("EnsureSeeded: %v", err)
 	}
+	wCtx, wCancel := context.WithCancel(context.Background())
+	ozonSvc.StartQueueWorkers(wCtx)
+	t.Cleanup(func() {
+		wCancel()
+		ozonSvc.WaitQueueWorkers(5 * time.Second)
+	})
 
 	engine := buildAppRouter(appServices{
 		Mode:    gin.TestMode,

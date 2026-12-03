@@ -204,10 +204,18 @@ func setupLiveE2EHarness(t *testing.T) *liveE2EHarness {
 	httpClient := &http.Client{Timeout: 240 * time.Second}
 	gw := router.NewGateway(router.NewPGStore(db.Pool()), aesKey, router.DefaultCircuitConfig(), httpClient, nil)
 	ledger := liveLedgerBridge{b: billingSvc, a: billingSvc.OzonAdapter()}
-	ozonSvc := ozon.NewService(db, s3, gw, ledger, httpClient)
+	ozonSvc := ozon.NewService(db, s3, gw, ledger, httpClient).WithQueueConfig(ozon.QueueConfig{
+		Workers: 3, PollInterval: 200 * time.Millisecond, MaxActiveRunsPerUser: 5,
+	})
 	if err := ozonSvc.EnsureSeeded(ctx); err != nil {
 		t.Fatalf("EnsureSeeded: %v", err)
 	}
+	wCtx, wCancel := context.WithCancel(context.Background())
+	ozonSvc.StartQueueWorkers(wCtx)
+	t.Cleanup(func() {
+		wCancel()
+		ozonSvc.WaitQueueWorkers(5 * time.Second)
+	})
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -523,22 +531,47 @@ func (h *liveE2EHarness) verifyRunOutputsAndSave(ctx context.Context, prefix, pr
 func (h *liveE2EHarness) runSectionRefine(ctx context.Context, path, instruction, idemKey, outName string) {
 	h.t.Helper()
 	body, status := h.doAPI(ctx, http.MethodPost, path, idemKey, map[string]any{"instruction": instruction})
-	if status != http.StatusOK {
+	if status != http.StatusCreated && status != http.StatusOK {
 		h.t.Fatalf("%s status=%d body=%s", path, status, body)
 	}
 	assertZeroPromptLeak(h.t, outName, body)
 	var env struct {
-		Data ozon.RefineResult `json:"data"`
+		Data ozon.RunDTO `json:"data"`
 	}
 	_ = json.Unmarshal([]byte(body), &env)
-	if !env.Data.Asset.RatioValid || env.Data.Asset.Width*4 != env.Data.Asset.Height*3 {
-		h.t.Fatalf("%s invalid 3:4 asset: %+v", outName, env.Data.Asset)
+	run := env.Data
+	deadline := time.Now().Add(3 * time.Minute)
+	for time.Now().Before(deadline) {
+		if run.Status == domain.RunStatusCompleted {
+			break
+		}
+		if run.Status == domain.RunStatusFailed || run.Status == domain.RunStatusCanceled {
+			h.t.Fatalf("%s run failed: %+v", outName, run)
+		}
+		time.Sleep(1 * time.Second)
+		gBody, gStatus := h.doAPI(ctx, http.MethodGet, "/api/v1/projects/"+run.ProjectID+"/runs/"+run.ID, "", nil)
+		if gStatus != http.StatusOK {
+			h.t.Fatalf("%s getRun status=%d body=%s", outName, gStatus, gBody)
+		}
+		assertZeroPromptLeak(h.t, outName+"-poll", gBody)
+		var gEnv struct {
+			Data ozon.RunDTO `json:"data"`
+		}
+		_ = json.Unmarshal([]byte(gBody), &gEnv)
+		run = gEnv.Data
 	}
-	raw := h.downloadAndCheck3x4(ctx, env.Data.Asset.ID)
+	if run.Status != domain.RunStatusCompleted || len(run.Images) == 0 || run.Images[0].AssetID == nil {
+		h.t.Fatalf("%s did not complete: %+v", outName, run)
+	}
+	im := run.Images[0]
+	if !im.RatioValid || im.Width*4 != im.Height*3 {
+		h.t.Fatalf("%s invalid 3:4 asset: %+v", outName, im)
+	}
+	raw := h.downloadAndCheck3x4(ctx, *im.AssetID)
 	if err := os.WriteFile(filepath.Join(h.outDir, outName), raw, 0o644); err != nil {
 		h.t.Fatal(err)
 	}
-	h.t.Logf("[refine] Saved %s (%dx%d, 3:4 exact)", outName, env.Data.Asset.Width, env.Data.Asset.Height)
+	h.t.Logf("[refine] Saved %s (%dx%d, 3:4 exact)", outName, im.Width, im.Height)
 }
 
 func (h *liveE2EHarness) downloadAndCheck3x4(ctx context.Context, assetID string) []byte {

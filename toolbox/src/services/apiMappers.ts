@@ -147,8 +147,11 @@ export interface BackendSectionProgressDTO {
 export interface BackendRunDTO {
   id: string;
   projectId: string;
+  runType?: 'create' | 'recompose' | 'repaint' | 'replay';
+  targetSectionId?: string | null;
   status: RunStatus;
   stage: string;
+  queuePosition?: number;
   errorCode?: string;
   errorMessage?: string;
   missingFields?: Array<{ field: string; question: string; blocking: boolean }>;
@@ -449,6 +452,58 @@ export function fromBackendProjectListItem(
 }
 
 export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): ProjectRecord {
+  const isRefine = Boolean(run.runType && run.runType !== 'create');
+  if (isRefine) {
+    const targetSecId = run.targetSectionId || run.images[0]?.sectionId;
+    const im = run.images.find((item) => item.sectionId === targetSecId) ?? run.images[0];
+    const sections = project.sections.map((sec) => {
+      if (sec.id !== targetSecId) return sec;
+      const nextVersions = [...sec.versions];
+      if (im?.assetId && im.downloadUrl && !nextVersions.some((v) => v.assetId === im.assetId)) {
+        nextVersions.push({
+          assetId: im.assetId,
+          versionNumber: nextVersions.length + 1,
+          imageUrl: im.downloadUrl,
+          isCached: true,
+          width: im.width || 900,
+          height: im.height || 1200,
+          ratioValid: im.ratioValid ?? true,
+          createdAt: run.updatedAt,
+        });
+      }
+      const isQueued = run.status === 'PENDING';
+      const isRunning = run.status === 'RUNNING';
+      const isFailed =
+        run.status === 'FAILED' || run.status === 'CANCELED' || im?.state?.toLowerCase() === 'failed';
+      const nextStatus: ProjectSection['status'] = im?.assetId
+        ? 'ready'
+        : isFailed
+          ? 'failed'
+          : isQueued
+            ? 'queued'
+            : isRunning
+              ? 'generating'
+              : sec.status;
+      const isActive = nextStatus === 'queued' || nextStatus === 'generating';
+      return {
+        ...sec,
+        status: nextStatus,
+        activeRunId: isActive ? run.id : undefined,
+        queuePosition: isQueued ? run.queuePosition || 1 : undefined,
+        failureReason: isFailed ? im?.error || run.errorMessage || '生成失败' : undefined,
+        errorNoCharge: isFailed ? (im?.noCharge ?? true) : false,
+        currentAssetId: im?.assetId ?? sec.currentAssetId,
+        versions: nextVersions,
+      };
+    });
+    return {
+      ...project,
+      sections,
+      coverImageUrl: sections[0]?.versions.at(-1)?.imageUrl ?? project.coverImageUrl,
+      updatedAt: run.updatedAt,
+    };
+  }
+
   const refNameMap = new Map(project.references.map((r) => [r.assetId || r.id, r.fileName]));
   const baseSections: ProjectSection[] =
     run.sections && run.sections.length > 0
@@ -478,17 +533,23 @@ export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): 
   const progressMap = new Map(run.images.map((im) => [im.sectionId, im]));
   const mergedSections: ProjectSection[] = baseSections.map((sec) => {
     const im = progressMap.get(sec.id);
-    if (!im) return sec;
+    if (!im) {
+      return run.status === 'PENDING' && sec.status === 'pending'
+        ? { ...sec, status: 'queued' as const }
+        : sec;
+    }
 
     const stateLower = im.state.toLowerCase();
-    const status =
-      stateLower === 'ready' || stateLower === 'completed'
+    const status: ProjectSection['status'] =
+      stateLower === 'ready' || stateLower === 'completed' || stateLower === 'generated'
         ? 'ready'
         : stateLower === 'failed'
           ? 'failed'
           : stateLower === 'generating' || stateLower === 'running'
             ? 'generating'
-            : sec.status;
+            : run.status === 'PENDING'
+              ? 'queued'
+              : sec.status;
 
     const nextVersions = [...sec.versions];
     if (im.assetId && im.downloadUrl && !nextVersions.some((v) => v.assetId === im.assetId)) {
@@ -507,6 +568,8 @@ export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): 
     return {
       ...sec,
       status,
+      activeRunId: undefined,
+      queuePosition: undefined,
       failureReason: im.error,
       errorNoCharge: im.noCharge,
       currentAssetId: im.assetId ?? sec.currentAssetId,
@@ -519,6 +582,7 @@ export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): 
     ...project,
     runId: run.id,
     runStatus: run.status,
+    queuePosition: run.status === 'PENDING' ? run.queuePosition : undefined,
     waitingQuestion: firstField
       ? { id: firstField.field, promptText: firstField.question }
       : null,
@@ -531,7 +595,17 @@ export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): 
 
 export function applyBackendRunEvent(project: ProjectRecord, ev: BackendRunEvent): ProjectRecord {
   const sections = project.sections.map((sec) => {
-    if (!ev.sectionId || sec.id !== ev.sectionId) return sec;
+    const matchBySection = Boolean(ev.sectionId && sec.id === ev.sectionId);
+    const matchByRun = Boolean(sec.activeRunId && sec.activeRunId === ev.runId);
+    if (!matchBySection && !matchByRun) return sec;
+
+    if (ev.type === 'stage_changed' && ev.status === 'RUNNING') {
+      return {
+        ...sec,
+        status: 'generating' as const,
+        queuePosition: undefined,
+      };
+    }
     if (ev.type === 'image_ready' && ev.assetId) {
       const nextVersions = [...sec.versions];
       if (!nextVersions.some((v) => v.assetId === ev.assetId)) {
@@ -549,6 +623,8 @@ export function applyBackendRunEvent(project: ProjectRecord, ev: BackendRunEvent
       return {
         ...sec,
         status: 'ready' as const,
+        activeRunId: undefined,
+        queuePosition: undefined,
         failureReason: undefined,
         errorNoCharge: false,
         currentAssetId: ev.assetId,
@@ -559,16 +635,31 @@ export function applyBackendRunEvent(project: ProjectRecord, ev: BackendRunEvent
       return {
         ...sec,
         status: 'failed' as const,
+        activeRunId: undefined,
+        queuePosition: undefined,
         failureReason: ev.error || '上游生图通道暂不可用',
         errorNoCharge: ev.noCharge ?? true,
+      };
+    }
+    if (ev.type === 'run_completed' && matchByRun) {
+      const isErr = ev.status === 'FAILED' || ev.status === 'CANCELED';
+      return {
+        ...sec,
+        status: isErr ? ('failed' as const) : sec.status === 'queued' || sec.status === 'generating' ? ('ready' as const) : sec.status,
+        activeRunId: undefined,
+        queuePosition: undefined,
+        failureReason: isErr ? ev.error || '生成失败' : sec.failureReason,
+        errorNoCharge: isErr ? (ev.noCharge ?? true) : sec.errorNoCharge,
       };
     }
     return sec;
   });
 
+  const isProjectRun = !project.runId || ev.runId === project.runId;
   return {
     ...project,
-    runStatus: ev.status || project.runStatus,
+    runStatus: isProjectRun ? ev.status || project.runStatus : project.runStatus,
+    queuePosition: isProjectRun && ev.status !== 'PENDING' ? undefined : project.queuePosition,
     sections,
     coverImageUrl: sections[0]?.versions.at(-1)?.imageUrl ?? project.coverImageUrl,
     isCachedLocally: sections.some((s) => s.versions.some((v) => v.isCached)) || project.isCachedLocally,

@@ -16,10 +16,10 @@ func (r *Repo) CreateRun(ctx context.Context, run RunRow) error {
 	cpJSON, _ := json.Marshal(run.Checkpoint)
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO generation_runs (
-			id, project_id, user_id, idempotency_key, run_type, target_section_id, status, stage,
+			id, project_id, user_id, idempotency_key, run_type, target_section_id, priority, status, stage,
 			rule_version, frozen_rules, checkpoint, reserved_quota, deducted_quota, lease_token, lease_until, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-		run.ID, run.ProjectID, run.UserID, run.IdempotencyKey, string(run.RunType), run.TargetSectionID,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		run.ID, run.ProjectID, run.UserID, run.IdempotencyKey, string(run.RunType), run.TargetSectionID, run.Priority,
 		string(run.Status), run.Stage, run.RuleVersion, rulesJSON, cpJSON,
 		run.ReservedQuota, run.DeductedQuota, run.LeaseToken, run.LeaseUntil, run.CreatedAt, run.UpdatedAt,
 	)
@@ -29,7 +29,7 @@ func (r *Repo) CreateRun(ctx context.Context, run RunRow) error {
 // GetRunByID fetches a run owned by userID.
 func (r *Repo) GetRunByID(ctx context.Context, userID, runID string) (*RunRow, error) {
 	row := r.pool.QueryRow(ctx,
-		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, status, stage,
+		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, priority, status, stage,
 			rule_version, frozen_rules, checkpoint, reserved_quota, deducted_quota, lease_token, lease_until,
 			COALESCE(error_code,''), COALESCE(error_message,''), created_at, updated_at
 		 FROM generation_runs WHERE id = $1 AND user_id = $2`,
@@ -45,7 +45,7 @@ func (r *Repo) GetRunByID(ctx context.Context, userID, runID string) (*RunRow, e
 // GetRunByIdempotencyKey fetches an existing run matching idempotencyKey.
 func (r *Repo) GetRunByIdempotencyKey(ctx context.Context, userID, key string) (*RunRow, error) {
 	row := r.pool.QueryRow(ctx,
-		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, status, stage,
+		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, priority, status, stage,
 			rule_version, frozen_rules, checkpoint, reserved_quota, deducted_quota, lease_token, lease_until,
 			COALESCE(error_code,''), COALESCE(error_message,''), created_at, updated_at
 		 FROM generation_runs WHERE idempotency_key = $1 AND user_id = $2`,
@@ -64,7 +64,7 @@ func scanRun(row pgx.Row) (RunRow, error) {
 	var leaseUntil sql.NullTime
 	var rulesRaw, cpRaw []byte
 	err := row.Scan(
-		&run.ID, &run.ProjectID, &run.UserID, &run.IdempotencyKey, &run.RunType, &targetSec,
+		&run.ID, &run.ProjectID, &run.UserID, &run.IdempotencyKey, &run.RunType, &targetSec, &run.Priority,
 		&run.Status, &run.Stage, &run.RuleVersion, &rulesRaw, &cpRaw,
 		&run.ReservedQuota, &run.DeductedQuota, &leaseTok, &leaseUntil,
 		&run.ErrorCode, &run.ErrorMessage, &run.CreatedAt, &run.UpdatedAt,
@@ -100,6 +100,95 @@ func (r *Repo) HasActiveRun(ctx context.Context, projectID string) (bool, error)
 		projectID,
 	).Scan(&exists)
 	return exists, err
+}
+
+// HasActiveCreateRun reports whether projectID has an in-flight full-set creation run.
+func (r *Repo) HasActiveCreateRun(ctx context.Context, projectID string) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS(
+			SELECT 1 FROM generation_runs
+			WHERE project_id = $1 AND run_type = 'create'
+			  AND status IN ('PENDING','RUNNING','WAITING_INPUT','WAITING_PROMPTS')
+		)`,
+		projectID,
+	).Scan(&exists)
+	return exists, err
+}
+
+// HasActiveSectionRun reports whether sectionID already has a queued or running task.
+func (r *Repo) HasActiveSectionRun(ctx context.Context, sectionID string) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS(
+			SELECT 1 FROM generation_runs
+			WHERE target_section_id = $1 AND status IN ('PENDING','RUNNING')
+		)`,
+		sectionID,
+	).Scan(&exists)
+	return exists, err
+}
+
+// CountUserActiveRuns counts in-flight or queued runs owned by userID.
+func (r *Repo) CountUserActiveRuns(ctx context.Context, userID string) (int, error) {
+	var cnt int
+	err := r.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM generation_runs
+		 WHERE user_id = $1 AND status IN ('PENDING','RUNNING','WAITING_INPUT','WAITING_PROMPTS')`,
+		userID,
+	).Scan(&cnt)
+	return cnt, err
+}
+
+// ClaimNextPendingRun atomically pops the highest-priority oldest PENDING run using FOR UPDATE SKIP LOCKED.
+func (r *Repo) ClaimNextPendingRun(ctx context.Context, token string, until time.Time) (*RunRow, error) {
+	row := r.pool.QueryRow(ctx,
+		`WITH next_run AS (
+			SELECT id
+			FROM generation_runs
+			WHERE status = 'PENDING' AND lease_token IS NULL
+			ORDER BY priority DESC, created_at ASC, id ASC
+			FOR UPDATE SKIP LOCKED
+			LIMIT 1
+		)
+		UPDATE generation_runs gr
+		SET status = 'RUNNING', lease_token = $1, lease_until = $2, updated_at = now()
+		FROM next_run
+		WHERE gr.id = next_run.id
+		RETURNING gr.id, gr.project_id, gr.user_id, gr.idempotency_key, gr.run_type, gr.target_section_id,
+			gr.priority, gr.status, gr.stage, gr.rule_version, gr.frozen_rules, gr.checkpoint,
+			gr.reserved_quota, gr.deducted_quota, gr.lease_token, gr.lease_until,
+			COALESCE(gr.error_code,''), COALESCE(gr.error_message,''), gr.created_at, gr.updated_at`,
+		token, until,
+	)
+	run, err := scanRun(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &run, nil
+}
+
+// GetQueuePosition returns the 1-based FIFO position of a queued PENDING run (0 if not queued).
+func (r *Repo) GetQueuePosition(ctx context.Context, run RunRow) (int, error) {
+	if run.Status != "PENDING" || run.LeaseToken != nil {
+		return 0, nil
+	}
+	var pos int
+	err := r.pool.QueryRow(ctx,
+		`SELECT COUNT(*) + 1
+		 FROM generation_runs
+		 WHERE status = 'PENDING' AND lease_token IS NULL
+		   AND (
+		     priority > $1
+		     OR (priority = $1 AND created_at < $2)
+		     OR (priority = $1 AND created_at = $2 AND id < $3::uuid)
+		   )`,
+		run.Priority, run.CreatedAt, run.ID,
+	).Scan(&pos)
+	return pos, err
 }
 
 // ClaimLease atomically acquires lease_token on a PENDING run and transitions it to RUNNING.
@@ -154,7 +243,7 @@ func (r *Repo) UpdateRunState(ctx context.Context, run RunRow) error {
 // ListExpiredLeases returns IDs and user IDs of runs whose lease_until < now while still PENDING/RUNNING.
 func (r *Repo) ListExpiredLeases(ctx context.Context, now time.Time) ([]RunRow, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, status, stage,
+		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, priority, status, stage,
 			rule_version, frozen_rules, checkpoint, reserved_quota, deducted_quota, lease_token, lease_until,
 			COALESCE(error_code,''), COALESCE(error_message,''), created_at, updated_at
 		 FROM generation_runs

@@ -36,7 +36,7 @@ func (s *Service) runLeaseHeartbeat(ctx context.Context, runID, token string) {
 
 func (s *Service) loadRunInternal(ctx context.Context, runID string) (*RunRow, error) {
 	row := s.repo.pool.QueryRow(ctx,
-		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, status, stage,
+		`SELECT id, project_id, user_id, idempotency_key, run_type, target_section_id, priority, status, stage,
 			rule_version, frozen_rules, checkpoint, reserved_quota, deducted_quota, lease_token, lease_until,
 			COALESCE(error_code,''), COALESCE(error_message,''), created_at, updated_at
 		 FROM generation_runs WHERE id = $1`,

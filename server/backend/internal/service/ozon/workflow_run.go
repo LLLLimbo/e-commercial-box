@@ -24,10 +24,13 @@ func (s *Service) StartRun(ctx context.Context, userID, projectID, idempotencyKe
 	if err != nil {
 		return RunDTO{}, err
 	}
-	if active, err := s.repo.HasActiveRun(ctx, p.ID); err != nil {
+	if active, err := s.repo.HasActiveCreateRun(ctx, p.ID); err != nil {
 		return RunDTO{}, err
 	} else if active {
 		return RunDTO{}, domain.NewError(domain.CodeConflict, http.StatusConflict, "project already has an active run")
+	}
+	if err := s.ensureUserActiveRunQuota(ctx, userID); err != nil {
+		return RunDTO{}, err
 	}
 
 	required := p.HeroCount + p.DetailCount
@@ -40,8 +43,20 @@ func (s *Service) StartRun(ctx context.Context, userID, projectID, idempotencyKe
 		_ = s.ledger.Release(ctx, userID, runID, int64(required), "release_init:"+runID, "任务初始化失败释放额度")
 		return RunDTO{}, err
 	}
-	go s.executeRun(run.ID)
+	s.enqueueWake()
 	return s.toRunDTO(ctx, run), nil
+}
+
+func (s *Service) ensureUserActiveRunQuota(ctx context.Context, userID string) error {
+	limit := normalizeQueueConfig(s.queueCfg).MaxActiveRunsPerUser
+	cnt, err := s.repo.CountUserActiveRuns(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if cnt >= limit {
+		return domain.NewError(domain.CodeConflict, http.StatusConflict, "当前排队与生成中的任务已达上限，请等待部分完成后再试")
+	}
+	return nil
 }
 
 func (s *Service) initCreateRun(ctx context.Context, p *ProjectRow, runID, idemKey string, required int) (RunRow, error) {
@@ -65,7 +80,8 @@ func (s *Service) initCreateRun(ctx context.Context, p *ProjectRow, runID, idemK
 	now := s.nowFn().UTC()
 	run := RunRow{
 		ID: runID, ProjectID: p.ID, UserID: p.UserID, IdempotencyKey: idemKey,
-		RunType: domain.RunTypeCreate, Status: domain.RunStatusPending, Stage: "PREPARE",
+		RunType: domain.RunTypeCreate, Priority: RunPriorityNormal,
+		Status: domain.RunStatusPending, Stage: "QUEUED",
 		RuleVersion: OzonRuleVersion, FrozenRules: rules, ReservedQuota: required,
 		Checkpoint: RunCheckpoint{WorkflowVersion: 4, Ozon: &ozCtx},
 		CreatedAt:  now, UpdatedAt: now,

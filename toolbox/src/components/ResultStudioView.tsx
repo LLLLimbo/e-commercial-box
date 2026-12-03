@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Columns2,
   Download,
   Maximize2,
@@ -48,12 +49,18 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
   const [exportToast, setExportToast] = useState<string | null>(null);
   const [repaintInstruction, setRepaintInstruction] = useState('');
   const [traceExpanded, setTraceExpanded] = useState(true);
-  const [refining, setRefining] = useState(false);
+  const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>({});
 
   const retention = evaluateRetention(project.expiresAt, project.isCachedLocally);
   const sections = project.sections;
   const activeSection: ProjectSection | undefined =
     sections.find((s) => s.id === selectedId) ?? sections[0];
+  const isActiveBusy = Boolean(
+    activeSection &&
+      (activeSection.status === 'queued' ||
+        activeSection.status === 'generating' ||
+        submittingIds[activeSection.id]),
+  );
 
   const activeVersion =
     activeSection?.versions.find((v) => v.assetId === activeSection.currentAssetId) ??
@@ -104,11 +111,15 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
     mode: 'recompose' | 'repaint' | 'replay',
     instruction?: string,
   ) => {
-    setRefining(true);
+    setSubmittingIds((prev) => ({ ...prev, [sectionId]: true }));
     try {
       await onRegenerateSection(project.id, sectionId, mode, instruction);
     } finally {
-      setRefining(false);
+      setSubmittingIds((prev) => {
+        const next = { ...prev };
+        delete next[sectionId];
+        return next;
+      });
     }
   };
 
@@ -323,6 +334,30 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
         </div>
       )}
 
+      {project.runStatus === 'PENDING' && (
+        <div
+          data-testid="project-queue-banner"
+          className="tabular-nums"
+          style={{
+            padding: '7px 16px',
+            background: 'var(--brand-pill-bg)',
+            color: 'var(--brand-pill-text)',
+            fontSize: 12,
+            fontWeight: 500,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <Clock size={14} />
+          <span>
+            {project.queuePosition && project.queuePosition > 0
+              ? `任务已进入队列 · 当前排第 ${project.queuePosition} 位，按先进先出依序处理`
+              : '任务已进入队列，等待空闲通道处理...'}
+          </span>
+        </div>
+      )}
+
       {/* 3-Column Studio Body */}
       <div
         style={{
@@ -379,11 +414,34 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                           {sec.orderIndex + 1}. {sec.imageRole === 'catalog_main' ? '主图' : sec.kind === 'HERO' ? '附图' : '详情'}
                         </span>
                         {sec.status === 'ready' && <Check size={12} style={{ color: 'var(--semantic-success)' }} />}
+                        {sec.status === 'queued' && <Clock size={12} style={{ color: 'var(--brand-primary)' }} />}
                         {sec.status === 'generating' && <Sparkles size={12} className="gemini-sparkle-spin" style={{ color: 'var(--brand-primary)' }} />}
                         {sec.status === 'failed' && <AlertCircle size={12} style={{ color: 'var(--semantic-danger)' }} />}
                       </div>
                       <div style={{ width: '100%', aspectRatio: '3 / 4', borderRadius: 8, overflow: 'hidden', background: 'var(--bg-canvas)' }}>
-                        {sec.status === 'generating' ? (
+                        {sec.status === 'queued' ? (
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 4,
+                              padding: 6,
+                              background: 'var(--brand-pill-bg)',
+                              color: 'var(--brand-pill-text)',
+                              fontSize: 11,
+                              fontWeight: 600,
+                            }}
+                          >
+                            <Clock size={16} />
+                            <span className="tabular-nums">
+                              {sec.queuePosition ? `排队第 ${sec.queuePosition} 位` : '排队中'}
+                            </span>
+                          </div>
+                        ) : sec.status === 'generating' ? (
                           <div className="gemini-shimmer-box" style={{ width: '100%', height: '100%' }} />
                         ) : ver ? (
                           <img src={ver.imageUrl} alt={sec.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -424,11 +482,56 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                   该作品云端原图与成图已超过 7 天清理期，且本机无本地缓存，无法再次下载。
                 </div>
               </div>
+            ) : activeSection?.status === 'queued' ? (
+              <div
+                className="surface-card"
+                data-testid="canvas-queued"
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: 'min(540px, 76vh)',
+                  height: 'min(540px, 76vh)',
+                  aspectRatio: '3 / 4',
+                  borderRadius: 16,
+                  border: '1px solid var(--border-hairline)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                  padding: 24,
+                  textAlign: 'center',
+                }}
+              >
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 9999,
+                    background: 'var(--brand-pill-bg)',
+                    color: 'var(--brand-pill-text)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Clock size={22} />
+                </div>
+                <div className="tabular-nums" style={{ fontWeight: 600, fontSize: 14 }}>
+                  {activeSection.queuePosition && activeSection.queuePosition > 0
+                    ? `任务排队中 · 当前第 ${activeSection.queuePosition} 位`
+                    : '任务排队中，即将开始绘制...'}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: '19px' }}>
+                  可自由切换查看或提交其他图片精修，无需阻塞等待
+                </div>
+              </div>
             ) : activeSection?.status === 'generating' ? (
               <div
                 className="gemini-shimmer-box"
                 data-testid="canvas-shimmer"
                 style={{
+                  maxWidth: '100%',
+                  maxHeight: 'min(540px, 76vh)',
                   height: 'min(540px, 76vh)',
                   aspectRatio: '3 / 4',
                   borderRadius: 16,
@@ -470,12 +573,12 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                 {!retention.isReadOnly && (
                   <button
                     type="button"
-                    disabled={refining}
+                    disabled={isActiveBusy}
                     onClick={() => void runRefine(activeSection.id, 'replay')}
                     className="gemini-btn-ai"
                     style={{ padding: '7px 18px', marginTop: 4 }}
                   >
-                    {refining ? '正在生成...' : '重试生成（1额度）'}
+                    {isActiveBusy ? '任务处理中...' : '重试生成（1额度）'}
                   </button>
                 )}
               </div>
@@ -634,7 +737,7 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                 <div className="elevated-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <button
                     type="button"
-                    disabled={retention.isReadOnly || refining}
+                    disabled={retention.isReadOnly || isActiveBusy}
                     onClick={() => void runRefine(activeSection.id, 'recompose')}
                     className="pill-btn"
                     style={{
@@ -649,8 +752,12 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                       gap: 6,
                     }}
                   >
-                    <RefreshCw size={14} className={refining ? 'gemini-sparkle-spin' : undefined} />{' '}
-                    {refining ? '正在精修生成...' : '换构图重新生成 · 1额度'}
+                    <RefreshCw size={14} className={isActiveBusy ? 'gemini-sparkle-spin' : undefined} />{' '}
+                    {activeSection.status === 'queued'
+                      ? `排队中${activeSection.queuePosition ? ` · 第 ${activeSection.queuePosition} 位` : ''}`
+                      : isActiveBusy
+                        ? '正在精修生成...'
+                        : '换构图重新生成 · 1额度'}
                   </button>
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                     保持商品外观与俄语文案，换全新角度与构图
@@ -662,7 +769,7 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                 <div style={{ fontWeight: 600, fontSize: 12.5 }}>局部微调 / 按要求修改</div>
                 <textarea
                   rows={3}
-                  disabled={retention.isReadOnly || refining}
+                  disabled={retention.isReadOnly || isActiveBusy}
                   value={repaintInstruction}
                   onChange={(e) => setRepaintInstruction(e.target.value)}
                   placeholder="例如：把背景改为浅灰大理石，保留右侧主体"
@@ -677,7 +784,7 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                 />
                 <button
                   type="button"
-                  disabled={retention.isReadOnly || refining || !repaintInstruction.trim()}
+                  disabled={retention.isReadOnly || isActiveBusy || !repaintInstruction.trim()}
                   onClick={() => {
                     const text = repaintInstruction;
                     setRepaintInstruction('');
@@ -700,7 +807,7 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={retention.isReadOnly || refining}
+                  disabled={retention.isReadOnly || isActiveBusy}
                   onClick={() => void runRefine(activeSection.id, 'replay')}
                   className="pill-btn"
                   style={{

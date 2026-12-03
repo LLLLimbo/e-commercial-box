@@ -134,7 +134,7 @@ func (h *OzonHandler) recompose(c *gin.Context) {
 	var body struct{ Instruction string `json:"instruction"` }
 	_ = c.ShouldBindJSON(&body)
 	idem := strings.TrimSpace(c.GetHeader(middleware.HeaderIdempotencyKey))
-	respondUserCall(c, http.StatusOK, func(uid string) (any, error) {
+	respondUserCall(c, http.StatusCreated, func(uid string) (any, error) {
 		return h.svc.RecomposeHeroSection(c.Request.Context(), uid, c.Param("sectionId"), body.Instruction, idem)
 	})
 }
@@ -145,14 +145,14 @@ func (h *OzonHandler) repaint(c *gin.Context) {
 		return
 	}
 	idem := strings.TrimSpace(c.GetHeader(middleware.HeaderIdempotencyKey))
-	respondUserCall(c, http.StatusOK, func(uid string) (any, error) {
+	respondUserCall(c, http.StatusCreated, func(uid string) (any, error) {
 		return h.svc.RepaintSection(c.Request.Context(), uid, c.Param("sectionId"), in.Instruction, idem)
 	})
 }
 
 func (h *OzonHandler) replay(c *gin.Context) {
 	idem := strings.TrimSpace(c.GetHeader(middleware.HeaderIdempotencyKey))
-	respondUserCall(c, http.StatusOK, func(uid string) (any, error) {
+	respondUserCall(c, http.StatusCreated, func(uid string) (any, error) {
 		return h.svc.ReplaySection(c.Request.Context(), uid, c.Param("sectionId"), idem)
 	})
 }

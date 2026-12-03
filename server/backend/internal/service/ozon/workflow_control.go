@@ -32,7 +32,7 @@ func (s *Service) SubmitAnswer(ctx context.Context, userID, runID string, in Ans
 	if err := s.repo.UpdateRunState(ctx, *run); err != nil {
 		return RunDTO{}, err
 	}
-	go s.executeRun(run.ID)
+	s.enqueueWake()
 	return s.toRunDTO(ctx, *run), nil
 }
 
@@ -54,7 +54,7 @@ func (s *Service) ConfirmCopy(ctx context.Context, userID, runID string, in Conf
 	if err := s.repo.UpdateRunState(ctx, *run); err != nil {
 		return RunDTO{}, err
 	}
-	go s.executeRun(run.ID)
+	s.enqueueWake()
 	return s.toRunDTO(ctx, *run), nil
 }
 
@@ -92,6 +92,6 @@ func (s *Service) ResumeRun(ctx context.Context, userID, runID string) (RunDTO, 
 	if err := s.repo.UpdateRunState(ctx, *run); err != nil {
 		return RunDTO{}, err
 	}
-	go s.executeRun(run.ID)
+	s.enqueueWake()
 	return s.toRunDTO(ctx, *run), nil
 }

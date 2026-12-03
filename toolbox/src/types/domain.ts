@@ -65,7 +65,7 @@ export interface OzonAnalysisResult {
 
 export type SectionKind = 'HERO' | 'DETAIL';
 export type ImageRole = 'catalog_main' | 'catalog_aux' | 'rich_detail';
-export type SlotStatus = 'pending' | 'generating' | 'ready' | 'failed';
+export type SlotStatus = 'pending' | 'queued' | 'generating' | 'ready' | 'failed';
 
 export interface SectionVersion {
   assetId: string;
@@ -94,6 +94,8 @@ export interface ProjectSection {
   saleQuantityNote: string;
   factsTags: string[];
   status: SlotStatus;
+  activeRunId?: string;
+  queuePosition?: number;
   failureReason?: string;
   errorNoCharge?: boolean;
   currentAssetId?: string;
@@ -130,6 +132,7 @@ export interface ProjectRecord {
   analysis: OzonAnalysisResult | null;
   runId?: string;
   runStatus: RunStatus | 'DRAFT';
+  queuePosition?: number;
   waitingQuestion?: WaitingQuestion | null;
   sections: ProjectSection[];
   coverImageUrl?: string;

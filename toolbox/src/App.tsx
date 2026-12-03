@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Info, X } from 'lucide-react';
 import { AdvancedCopyConfirmView } from '@/components/AdvancedCopyConfirmView';
 import { AnnouncementDrawer, UrgentAnnouncementModal } from '@/components/AnnouncementDrawer';
@@ -15,7 +15,7 @@ import { TitleBar } from '@/components/TitleBar';
 import { ToolRail } from '@/components/ToolRail';
 import { UpdateOverlay } from '@/components/UpdateOverlay';
 import { apiClient } from '@/services/apiClient';
-import { applyBackendRunDTO, shouldSubscribeLiveRun } from '@/services/apiMappers';
+import { applyBackendRunDTO } from '@/services/apiMappers';
 import { isLiveBackendEnabled } from '@/services/httpTransport';
 import { tauriBridge } from '@/services/tauriBridge';
 import type {
@@ -140,85 +140,183 @@ export const App: React.FC = () => {
     return draftProject;
   }, [activeProjectId, projects, draftProject]);
 
-  const activeProjectIdRef = activeProject?.id;
-  const activeRunIdRef = activeProject?.runId;
-  const activeRunStatusRef = activeProject?.runStatus;
+  const sseSubsRef = useRef<Map<string, () => void>>(new Map());
 
-  // Live backend SSE subscription (keyed on id/runId/runStatus to avoid reconnect thrashing)
+  const activeRunsSignature = useMemo(
+    () =>
+      projects
+        .flatMap((p) => {
+          const items: string[] = [];
+          if (p.runId && (p.runStatus === 'PENDING' || p.runStatus === 'RUNNING')) {
+            items.push(`${p.id}:${p.runId}:${p.runStatus}`);
+          }
+          for (const sec of p.sections) {
+            if (sec.activeRunId && (sec.status === 'queued' || sec.status === 'generating')) {
+              items.push(`${p.id}:${sec.activeRunId}:${sec.status}`);
+            }
+          }
+          return items;
+        })
+        .sort()
+        .join('|'),
+    [projects],
+  );
+
+  // Live backend multi-run SSE subscription + queue position polling
   useEffect(() => {
-    if (!activeProjectIdRef || !activeRunIdRef) return;
-
     let cancelled = false;
-    let cleanupSse: (() => void) | undefined;
-
-    void isLiveBackendEnabled().then((live) => {
-      if (cancelled || !shouldSubscribeLiveRun(activeRunStatusRef, live)) return;
-
-      const projectId = activeProjectIdRef;
-      const runId = activeRunIdRef;
-
-      const hydrateWaitingRun = () => {
-        void apiClient.getRun(projectId, runId).then((run) => {
-          setProjects((prev) => prev.map((p) => (p.id === projectId ? applyBackendRunDTO(p, run) : p)));
-          if (run.status === 'WAITING_INPUT' || run.status === 'WAITING_PROMPTS') {
-            setActiveRoute('confirm-copy');
-          }
+    const desired = new Map<string, { projectId: string; runId: string; isPending: boolean }>();
+    for (const p of projects) {
+      if (p.runId && (p.runStatus === 'PENDING' || p.runStatus === 'RUNNING')) {
+        desired.set(`${p.id}:${p.runId}`, {
+          projectId: p.id,
+          runId: p.runId,
+          isPending: p.runStatus === 'PENDING',
         });
-      };
+      }
+      for (const sec of p.sections) {
+        if (sec.activeRunId && (sec.status === 'queued' || sec.status === 'generating')) {
+          desired.set(`${p.id}:${sec.activeRunId}`, {
+            projectId: p.id,
+            runId: sec.activeRunId,
+            isPending: sec.status === 'queued',
+          });
+        }
+      }
+    }
 
-      cleanupSse = apiClient.subscribeRunEvents(
-        projectId,
-        runId,
-        (ev) => {
-          setProjects((prev) =>
-            prev.map((p) => (p.id === projectId ? apiClient.applyRunEventToProject(p, ev) : p)),
-          );
-          if (
-            ev.type === 'run_waiting' ||
-            ev.status === 'WAITING_INPUT' ||
-            ev.status === 'WAITING_PROMPTS'
-          ) {
-            hydrateWaitingRun();
-          }
-          if (ev.type === 'image_ready' || ev.type === 'image_failed' || ev.type === 'run_completed') {
-            void apiClient.getQuotaSnapshot().then((snap) => {
-              setQuota(snap.quota);
-              setLedger(snap.ledger);
+    for (const [key, unsub] of sseSubsRef.current.entries()) {
+      if (!desired.has(key)) {
+        unsub();
+        sseSubsRef.current.delete(key);
+      }
+    }
+
+    let pollTimer: number | undefined;
+    void isLiveBackendEnabled().then((live) => {
+      if (cancelled || !live) return;
+
+      for (const [key, entry] of desired.entries()) {
+        if (sseSubsRef.current.has(key)) continue;
+        const { projectId, runId } = entry;
+
+        const hydrateWaitingRun = () => {
+          void apiClient.getRun(projectId, runId).then((run) => {
+            setProjects((prev) => prev.map((p) => (p.id === projectId ? applyBackendRunDTO(p, run) : p)));
+            if (
+              projectId === activeProjectId &&
+              (run.status === 'WAITING_INPUT' || run.status === 'WAITING_PROMPTS')
+            ) {
+              setActiveRoute('confirm-copy');
+            }
+          });
+        };
+
+        const unsub = apiClient.subscribeRunEvents(
+          projectId,
+          runId,
+          (ev) => {
+            setProjects((prev) =>
+              prev.map((p) => (p.id === projectId ? apiClient.applyRunEventToProject(p, ev) : p)),
+            );
+            if (ev.type === 'image_ready' && ev.assetId && ev.downloadUrl && user) {
+              const targetProj = projects.find((p) => p.id === projectId);
+              void tauriBridge.cacheStoreFromUrl({
+                userId: user.id,
+                projectId,
+                assetId: ev.assetId,
+                url: ev.downloadUrl,
+                cloudExpiresAt: Math.floor(
+                  new Date(targetProj?.expiresAt || Date.now() + 7 * 86400 * 1000).getTime() / 1000,
+                ),
+              });
+            }
+            if (
+              ev.type === 'run_waiting' ||
+              ev.status === 'WAITING_INPUT' ||
+              ev.status === 'WAITING_PROMPTS'
+            ) {
+              hydrateWaitingRun();
+            }
+            if (ev.type === 'image_ready' || ev.type === 'image_failed' || ev.type === 'run_completed') {
+              void apiClient.getQuotaSnapshot().then((snap) => {
+                setQuota(snap.quota);
+                setLedger(snap.ledger);
+              });
+            }
+          },
+          (snapshot) => {
+            setProjects((prev) =>
+              prev.map((p) => (p.id === projectId ? applyBackendRunDTO(p, snapshot) : p)),
+            );
+            if (
+              projectId === activeProjectId &&
+              (snapshot.status === 'WAITING_INPUT' || snapshot.status === 'WAITING_PROMPTS')
+            ) {
+              setActiveRoute('confirm-copy');
+            }
+          },
+        );
+        sseSubsRef.current.set(key, unsub);
+      }
+
+      const pendingRuns = [...desired.values()].filter((d) => d.isPending);
+      if (pendingRuns.length > 0) {
+        pollTimer = window.setInterval(() => {
+          for (const item of pendingRuns) {
+            void apiClient.getRun(item.projectId, item.runId).then((run) => {
+              setProjects((prev) =>
+                prev.map((p) => (p.id === item.projectId ? applyBackendRunDTO(p, run) : p)),
+              );
             });
           }
-        },
-        (snapshot) => {
-          setProjects((prev) => prev.map((p) => (p.id === projectId ? applyBackendRunDTO(p, snapshot) : p)));
-          if (snapshot.status === 'WAITING_INPUT' || snapshot.status === 'WAITING_PROMPTS') {
-            setActiveRoute('confirm-copy');
-          }
-        },
-      );
+        }, 3000);
+      }
     });
 
     return () => {
       cancelled = true;
-      cleanupSse?.();
+      if (pollTimer !== undefined) window.clearInterval(pollTimer);
     };
-  }, [activeProjectIdRef, activeRunIdRef, activeRunStatusRef]);
+  }, [activeRunsSignature, activeProjectId, user]);
+
+  useEffect(() => {
+    const subs = sseSubsRef.current;
+    return () => {
+      for (const unsub of subs.values()) unsub();
+      subs.clear();
+    };
+  }, []);
 
   // Sandbox progressive slot simulation when backend is offline
   useEffect(() => {
-    if (!activeProject || activeProject.runStatus !== 'RUNNING') return;
+    if (!activeProject) return;
+    const queuedSlot = activeProject.sections.find((s) => s.status === 'queued');
+    const generatingSlot = activeProject.sections.find((s) => s.status === 'generating');
+    if (!queuedSlot && !generatingSlot) return;
+
     let cancelled = false;
     let sandboxTimer: number | undefined;
 
     void isLiveBackendEnabled().then((live) => {
       if (cancelled || live) return;
-      const generatingSlot = activeProject.sections.find((s) => s.status === 'generating');
-      if (!generatingSlot) return;
-      sandboxTimer = window.setTimeout(() => {
-        void apiClient.completeSectionSlot(activeProject.id, generatingSlot.id, false).then((res) => {
-          setProjects((prev) => prev.map((p) => (p.id === res.project.id ? res.project : p)));
-          setQuota(res.quota);
-          setLedger(res.ledger);
-        });
-      }, 650);
+      if (generatingSlot) {
+        sandboxTimer = window.setTimeout(() => {
+          void apiClient.completeSectionSlot(activeProject.id, generatingSlot.id, false).then((res) => {
+            setProjects((prev) => prev.map((p) => (p.id === res.project.id ? res.project : p)));
+            setQuota(res.quota);
+            setLedger(res.ledger);
+          });
+        }, 650);
+      } else if (queuedSlot) {
+        sandboxTimer = window.setTimeout(() => {
+          void apiClient.advanceQueuedSectionSlot(activeProject.id, queuedSlot.id).then((updated) => {
+            if (updated) {
+              setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+            }
+          });
+        }, 500);
+      }
     });
 
     return () => {

@@ -145,16 +145,21 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 	llmID, imgID := uuid.NewString(), uuid.NewString()
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,priority,weight,max_concurrency,enabled) VALUES ($1,'llm','llm_vision','openai_chat',$2,$3,'gpt-6-luna',1,100,5,true)`, llmID, evoSrv.URL, encKey)
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,extra_config,priority,weight,max_concurrency,enabled) VALUES ($1,'img','image_gen','evolink_tasks',$2,$3,'gpt-image-2.5-flare',$4::jsonb,1,100,5,true)`, imgID, evoSrv.URL, encKey, `{"upload_url":"`+evoSrv.URL+`/upload"}`)
+	gw := router.NewGateway(router.NewPGStore(db.Pool()), aesKey, router.DefaultCircuitConfig(), http.DefaultClient, nil)
+	svc := ozon.NewService(db, s3, gw, &mockLedger{avail: 10}, http.DefaultClient).WithQueueConfig(ozon.QueueConfig{
+		Workers: 2, PollInterval: 20 * time.Millisecond, MaxActiveRunsPerUser: 5,
+	})
+	_ = svc.EnsureSeeded(ctx)
+	wCtx, wCancel := context.WithCancel(context.Background())
+	svc.StartQueueWorkers(wCtx)
 	defer func() {
+		wCancel()
+		svc.WaitQueueWorkers(5 * time.Second)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM provider_call_logs WHERE provider_id IN ($1,$2)`, llmID, imgID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id IN ($1,$2)`, llmID, imgID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id=$1`, userID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)
 	}()
-
-	gw := router.NewGateway(router.NewPGStore(db.Pool()), aesKey, router.DefaultCircuitConfig(), http.DefaultClient, nil)
-	svc := ozon.NewService(db, s3, gw, &mockLedger{avail: 10}, http.DefaultClient)
-	_ = svc.EnsureSeeded(ctx)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -191,12 +196,16 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 	putReq, _ := http.NewRequest(http.MethodPut, preEnv.Data.UploadURL, bytes.NewReader(imgBytes))
 	putReq.Header.Set("Content-Type", "image/png")
 	_, _ = http.DefaultClient.Do(putReq)
-	_ = doReq("POST", "/projects/"+pid+"/assets/confirm", `{"assetId":"`+preEnv.Data.AssetID+`","objectKey":"`+preEnv.Data.ObjectKey+`","fileName":"a.png","mimeType":"image/png","kind":"source_main"}`, "")
+	confW := doReq("POST", "/projects/"+pid+"/assets/confirm", `{"assetId":"`+preEnv.Data.AssetID+`","objectKey":"`+preEnv.Data.ObjectKey+`","fileName":"a.png","mimeType":"image/png","kind":"source_main"}`, "")
+	if confW.Code != http.StatusCreated {
+		t.Fatalf("confirm asset: %d %s", confW.Code, confW.Body.String())
+	}
 
 	// Start Run -> wait WAITING_PROMPTS -> check GET /projects/:id & GET /runs/:id zero leak
-	rw := doReq("POST", "/projects/"+pid+"/runs", `{}`, "idem-http-1")
+	rw := doReq("POST", "/projects/"+pid+"/runs", `{}`, "idem-http-"+uuid.NewString())
 	if rw.Code != http.StatusCreated {
-		t.Fatalf("start run: %d %s", rw.Code, rw.Body.String())
+		_, directErr := svc.StartRun(ctx, userID, pid, "idem-http-diag-"+uuid.NewString())
+		t.Fatalf("start run: %d %s (directErr=%v)", rw.Code, rw.Body.String(), directErr)
 	}
 	assertZeroPromptLeak(t, "POST /runs", rw.Body.String())
 	var runEnv struct{ Data ozon.RunDTO `json:"data"` }
