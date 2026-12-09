@@ -117,11 +117,15 @@ describe('Admin console core pages', () => {
 
     const withdrawBtns = await screen.findAllByRole('button', { name: '撤回草稿' });
     await user.click(withdrawBtns[0]);
-    expect(await screen.findAllByRole('button', { name: '立即发布' })).toHaveLength(2);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: '立即发布' })).toHaveLength(2);
+    });
 
     const publishBtns = screen.getAllByRole('button', { name: '立即发布' });
     await user.click(publishBtns[0]);
-    expect(await screen.findAllByRole('button', { name: '撤回草稿' })).toHaveLength(2);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: '撤回草稿' })).toHaveLength(2);
+    });
   }, 15000);
 
   it('opens check-update simulator modal on ReleasesPage', async () => {
