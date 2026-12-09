@@ -7,6 +7,9 @@ import (
 )
 
 func assertCompositionQuantityCopy(text string, comp *OzonComposition, memberIDs []string, bindings []QuantityCopyBinding) error {
+	if HasForbiddenTimesQuantity(text) {
+		return ErrOzonQuantityCopy
+	}
 	found := compositionQuantities(text, comp)
 	members, selected := buildMemberSelection(comp.Members, memberIDs)
 	bound, err := bindExplicitCopyPhrases(text, found, members, selected, bindings)

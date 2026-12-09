@@ -12,7 +12,7 @@ import (
 	"e-commercial-box/server/backend/internal/store/pg"
 )
 
-// Service implements the Stage 3 Ozon Rule V13 engine, workflow state machine, and storage integration.
+// Service implements the Stage 3 Ozon Rule V14 engine, workflow state machine, and storage integration.
 type Service struct {
 	repo           *Repo
 	storage        storage.ObjectStorage
@@ -20,6 +20,8 @@ type Service struct {
 	ledger         QuotaLedger
 	broker         *EventBroker
 	httpClient     *http.Client
+	clockMu        sync.RWMutex
+	clockFn        func() time.Time
 	nowFn          func() time.Time
 	queueCfg       QueueConfig
 	wakeCh         chan struct{}
@@ -38,27 +40,36 @@ func NewService(
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 90 * time.Second}
 	}
-	return &Service{
+	svc := &Service{
 		repo:       NewRepo(db.Pool()),
 		storage:    store,
 		gateway:    gw,
 		ledger:     ledger,
 		broker:     NewEventBroker(),
 		httpClient: httpClient,
-		nowFn:      time.Now,
+		clockFn:    time.Now,
 		queueCfg:   defaultQueueConfig(),
 		wakeCh:     make(chan struct{}, 1),
 	}
+	svc.nowFn = func() time.Time {
+		svc.clockMu.RLock()
+		fn := svc.clockFn
+		svc.clockMu.RUnlock()
+		return fn()
+	}
+	return svc
 }
 
 // WithNow overrides the clock function (primarily for deterministic 7-day expiry tests).
 func (s *Service) WithNow(fn func() time.Time) {
 	if fn != nil {
-		s.nowFn = fn
+		s.clockMu.Lock()
+		s.clockFn = fn
+		s.clockMu.Unlock()
 	}
 }
 
-// EnsureSeeded seeds default Rule V13 prompt templates into prompt_templates.
+// EnsureSeeded seeds default Rule V14 prompt templates into prompt_templates.
 func (s *Service) EnsureSeeded(ctx context.Context) error {
 	return s.repo.EnsurePromptTemplatesSeeded(ctx)
 }

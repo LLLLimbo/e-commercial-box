@@ -491,6 +491,32 @@ export function sandboxAnalyzeProject(
               : project.ozonProduct.saleQuantity || '未知（不默认1件）',
       },
     ],
+    sellingPoints: [
+      {
+        id: 'sp-1',
+        category: 'usage_scene',
+        buyerNeed: '日常高频使用顺手稳固',
+        feature: '主体轮廓清晰、人体工学适配',
+        benefit: '开箱即用，通勤与居家场景都能轻松拿取',
+        priority: 'high',
+      },
+      {
+        id: 'sp-2',
+        category: 'material_craft',
+        buyerNeed: '耐用材质无异味',
+        feature: '表面工艺细腻、结构衔接紧实',
+        benefit: '长期使用不易变形磨损，质感更耐看',
+        priority: 'high',
+      },
+      {
+        id: 'sp-3',
+        category: 'spec_capacity',
+        buyerNeed: '明确尺寸与配件数量',
+        feature: '严格对齐卖点与规格边界',
+        benefit: '买家下单前直观了解真实尺寸与件数',
+        priority: 'medium',
+      },
+    ],
     suggestedRoles: project.references.map((r, idx) => ({
       refId: r.id,
       role: idx === 0 ? 'same_product' : r.role,
@@ -518,14 +544,17 @@ export function buildPlannedSections(project: ProjectRecord): ProjectSection[] {
   const refNames = project.references.map((r) => r.fileName);
   const refIds = project.references.map((r) => r.id);
 
+  const auxShotRoles = ['usage_scene', 'spec_and_contents', 'feature_benefit', 'state_or_comparison', 'detail_closeup'];
   const sections: ProjectSection[] = [];
   for (let i = 0; i < totalHero; i += 1) {
     const isMain = i === 0;
+    const shotRole = isMain ? 'hero_poster' : auxShotRoles[(i - 1) % auxShotRoles.length];
     sections.push({
       id: `sec-${project.id}-h-${i}`,
       orderIndex: i,
       kind: 'HERO',
       imageRole: isMain ? 'catalog_main' : 'catalog_aux',
+      shotRole,
       title: isMain ? '主图 · 核心卖点海报' : `附图 ${i + 1} · 场景与细节展示`,
       objective: isMain
         ? `呈现 ${baseName} 立体质感与核心卖点，提升 Ozon 搜索点击率`
@@ -553,6 +582,7 @@ export function buildPlannedSections(project: ProjectRecord): ProjectSection[] {
       orderIndex: totalHero + j,
       kind: 'DETAIL',
       imageRole: 'rich_detail',
+      shotRole: j === 0 ? 'spec_and_contents' : 'feature_benefit',
       title: `详情图 ${j + 1} · 富文本深度解析`,
       objective: `详细拆解 ${baseName} 材质结构、尺寸参数与售后保障`,
       buyerQuestion: '具体的尺寸参数、包装清单与使用注意事项是什么？',

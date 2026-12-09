@@ -18,7 +18,8 @@ func ValidateOzonAnalysis(raw OzonAnalysis, ctx OzonContext) (OzonAnalysis, erro
 	if err != nil {
 		return OzonAnalysis{}, err
 	}
-	return OzonAnalysis{Identity: raw.Identity, References: refs, Facts: facts}, nil
+	points := validateSellingPoints(raw.SellingPoints, facts)
+	return OzonAnalysis{Identity: raw.Identity, References: refs, Facts: facts, SellingPoints: points}, nil
 }
 
 func mergeAnalyzedReferences(pred []OzonReference, ctx OzonContext) ([]OzonReference, error) {

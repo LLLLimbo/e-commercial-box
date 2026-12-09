@@ -2,7 +2,7 @@ package ozon
 
 import "e-commercial-box/server/backend/internal/domain"
 
-const OzonRuleVersion = 13
+const OzonRuleVersion = 14
 
 // OzonMember describes one physical SKU member inside a multipack or bundle.
 type OzonMember struct {
@@ -55,17 +55,32 @@ type OzonFact struct {
 	MemberID string `json:"memberId,omitempty"`
 }
 
-// OzonAnalysis is the validated product recognition result.
-type OzonAnalysis struct {
-	Identity   string          `json:"identity"`
-	References []OzonReference `json:"references"`
-	Facts      []OzonFact      `json:"facts"`
+// OzonSellingPoint captures one buyer-need-driven selling point bound to source facts.
+type OzonSellingPoint struct {
+	ID            string   `json:"id"`
+	Category      string   `json:"category"` // function_benefit|material_craft|spec_capacity|usage_scene|convenience_storage|bundle_value
+	BuyerNeed     string   `json:"buyerNeed"`
+	Feature       string   `json:"feature"`
+	Benefit       string   `json:"benefit"`
+	Basis         string   `json:"basis"` // direct|inferred
+	FactIDs       []string `json:"factIds"`
+	ClaimBoundary string   `json:"claimBoundary"`
+	Priority      string   `json:"priority"` // high|medium|low
 }
 
-// OzonDisplayMember specifies one member and visible count in a section.
+// OzonAnalysis is the validated product recognition result.
+type OzonAnalysis struct {
+	Identity      string             `json:"identity"`
+	References    []OzonReference    `json:"references"`
+	Facts         []OzonFact         `json:"facts"`
+	SellingPoints []OzonSellingPoint `json:"sellingPoints,omitempty"`
+}
+
+// OzonDisplayMember specifies one member, visible count, and V14 presentation in a section.
 type OzonDisplayMember struct {
-	MemberID string `json:"memberId"`
-	Quantity int    `json:"quantity"`
+	MemberID     string `json:"memberId"`
+	Quantity     int    `json:"quantity"`
+	Presentation string `json:"presentation,omitempty"` // countable|grouped|bulk
 }
 
 // OzonDisplay defines which composition members appear in a planned section.

@@ -50,7 +50,8 @@ func (s *Service) toRunDTO(ctx context.Context, run RunRow) RunDTO {
 		Status: run.Status, Stage: run.Stage, QueuePosition: queuePos,
 		ReservedQuota: run.ReservedQuota, DeductedQuota: run.DeductedQuota,
 		ErrorCode: run.ErrorCode, ErrorMessage: run.ErrorMessage,
-		MissingFields: run.Checkpoint.MissingFields, Sections: secs, Images: imgs,
+		MissingFields: run.Checkpoint.MissingFields, ContentWarnings: run.Checkpoint.ContentWarnings,
+		Sections: secs, Images: imgs,
 		CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
 	}
 }
@@ -77,7 +78,7 @@ func (s *Service) loadWaitingSectionsDTO(ctx context.Context, projectID string) 
 	secs := make([]SectionDTO, 0, len(rows))
 	for _, r := range rows {
 		secs = append(secs, SectionDTO{
-			ID: r.ID, OrderIndex: r.OrderIndex, Kind: r.Kind, ImageRole: r.ImageRole,
+			ID: r.ID, OrderIndex: r.OrderIndex, Kind: r.Kind, ImageRole: r.ImageRole, ShotRole: r.ShotRole,
 			Title: r.Title, Objective: r.Objective, BuyerQuestion: r.BuyerQuestion,
 			EditableCopy: r.EditableCopy, UserOverrideNote: r.UserOverrideNote,
 			ReferenceAssetIDs: r.ReferenceAssetIDs, DisplaySpec: r.DisplaySpec,

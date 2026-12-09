@@ -2,7 +2,6 @@ package ozon
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -30,59 +29,6 @@ func CompatibleOzonSaleQuantity(text string, comp *OzonComposition) bool {
 	}
 	vals := explicitQuantities(cleaned)
 	return len(vals) == 1 && vals[0].Text == cleaned && sameQty(vals[0].Value, vals[0].Unit, exp.Value, exp.Unit)
-}
-
-// NormalizeOzonPlanPieceLabels normalizes standalone ru-RU multipack piece counts (e.g. "5 дисков" -> "5 шт.").
-func NormalizeOzonPlanPieceLabels(copyText string, bindings []QuantityCopyBinding, comp OzonComposition) (string, []QuantityCopyBinding) {
-	if comp.Kind != "multipack" || len(bindings) == 0 || len(comp.Members) == 0 {
-		return copyText, bindings
-	}
-	member := comp.Members[0]
-	if normalizeQtyUnit(member.Unit) != "piece" {
-		return copyText, bindings
-	}
-	lines := strings.Split(copyText, "\n")
-	out := make([]QuantityCopyBinding, len(bindings))
-	copy(out, bindings)
-	for i, b := range out {
-		lineIdx := indexOfString(lines, b.Text)
-		m := reCountNoun.FindStringSubmatch(b.Text)
-		if lineIdx < 0 || b.MemberID != member.ID || len(m) != 3 {
-			continue
-		}
-		cnt, _ := strconv.Atoi(m[1])
-		if cnt == member.Quantity && len(explicitQuantities(b.Text)) == 0 && !reMeasureWord.MatchString(m[2]) && hasCyrillicNounMatch(lines, lineIdx, m[2]) {
-			replacement := fmt.Sprintf("%d шт.", member.Quantity)
-			lines[lineIdx] = replacement
-			out[i].Text = replacement
-		}
-	}
-	return strings.Join(lines, "\n"), out
-}
-
-func hasCyrillicNounMatch(lines []string, skipIdx int, noun string) bool {
-	target := nounStem(noun)
-	for idx, line := range lines {
-		if idx == skipIdx {
-			continue
-		}
-		for _, w := range reCyrillicWord.FindAllString(line, -1) {
-			if nounStem(w) == target {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func nounStem(word string) string {
-	lower := strings.ToLower(word)
-	for _, suf := range []string{"ов", "ев", "ы", "и", "а", "я"} {
-		if strings.HasSuffix(lower, suf) && len(lower) > len(suf)+2 {
-			return strings.TrimSuffix(lower, suf)
-		}
-	}
-	return lower
 }
 
 // AssertOzonQuantityCopy checks that all quantity expressions in text match confirmed quantity or composition.

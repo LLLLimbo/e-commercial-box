@@ -61,6 +61,8 @@ func assertZeroPromptLeak(t *testing.T, label string, body string) {
 	t.Helper()
 	forbidden := []string{
 		"OZON 商品事实规则",
+		"OZON 事实硬底线",
+		"Rule V14",
 		"SECRET_GROUNDING_MARKER",
 		"SECRET_DIRECTION_MARKER",
 		"SECRET_IMAGE_MARKER",
@@ -121,9 +123,9 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 			if strings.Contains(usrTxt, "anchorAssetId") {
 				var reqObj struct{ AnchorAssetID string `json:"anchorAssetId"` }
 				_ = json.Unmarshal([]byte(usrTxt), &reqObj)
-				content = `{"name":"Bottle","category":"bottle","uncertainties":[],"ozonAnalysis":{"identity":"glass bottle","references":[{"assetId":"` + reqObj.AnchorAssetID + `","role":"same_product","reason":"ok"}],"facts":[{"id":"f1","claim":"прозрачное стекло","sourceId":"` + reqObj.AnchorAssetID + `","kind":"material"}]}}`
+				content = `{"name":"Bottle","category":"bottle","uncertainties":[],"ozonAnalysis":{"identity":"glass bottle","references":[{"assetId":"` + reqObj.AnchorAssetID + `","role":"same_product","reason":"ok"}],"facts":[{"id":"f1","claim":"прозрачное стекло","sourceId":"` + reqObj.AnchorAssetID + `","kind":"material"}],"sellingPoints":[{"id":"sp1","category":"usage_scene","buyerNeed":"Daily hydration","feature":"Glass body","benefit":"Pure taste","basis":"direct","factIds":["f1"],"claimBoundary":"None","priority":"high"}]}}`
 			} else if strings.Contains(sys, "商品规划模型") {
-				content = `{"productName":"Bottle","category":"bottle","facts":["f1"],"missingFields":[],"sections":[{"kind":"HERO","title":"Главная","objective":"Показать","buyerQuestion":"Зачем?","copy":"Бутылка 1 шт.","factIds":["f1"],"referenceAssetIds":[]}]}`
+				content = `{"productName":"Bottle","category":"bottle","facts":["f1"],"missingFields":[],"sections":[{"kind":"HERO","title":"Главная","objective":"Nordic kitchen table usage scene","buyerQuestion":"Зачем?","copy":"Бутылка 1 шт.","shotRole":"hero_poster","sellingPointIds":["sp1"],"factIds":["f1"],"referenceAssetIds":[]}]}`
 			} else {
 				content = `{"concept":"minimal","palette":["#FFF","#000"],"typography":"sans","sections":[{"sectionIndex":0,"expression":"photo","prompt":"SECRET_DIRECTION_MARKER studio shot","textBlocks":[{"text":"Бутылка 1 шт.","role":"headline"}]}]}`
 			}

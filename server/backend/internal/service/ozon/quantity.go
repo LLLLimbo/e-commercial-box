@@ -5,18 +5,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-const unitPat = `(?:pieces?|pcs?\.?|шт(?:ук(?:и|а)?)?\.?|pairs?|пары?|пар|sets?|набор(?:а|ов)?|комплект(?:а|ов)?|boxes?|box|короб(?:ка|ки|ок)|件|个|只|双|套|盒|包|组|袋|瓶|罐|卷|对)`
+const unitPat = ozonUnitPattern
 
 var (
 	reExplicitUnit = regexp.MustCompile(`(?i)([1-9]\d*)\s*(` + unitPat + `)`)
 	reLabeledQty   = regexp.MustCompile(`(?i)(?:售卖数量|销售数量|包装数量|件数|数量|количество(?:\s+в\s+упаковке)?|quantity)\s*[:：=]\s*([1-9]\d*)(?:\s*$|[\n;,；])`)
 	rePureInt      = regexp.MustCompile(`^[1-9]\d*$`)
-	rePairUnit     = regexp.MustCompile(`(?i)pairs?|пар|双|对`)
-	reSetUnit      = regexp.MustCompile(`(?i)sets?|набор|комплект|套|组`)
-	reBoxUnit      = regexp.MustCompile(`(?i)box|boxes|короб|盒`)
-	rePieceUnit    = regexp.MustCompile(`(?i)pieces?|pcs?|шт|件|个|只`)
 )
 
 type parsedQty struct {
@@ -33,6 +31,12 @@ func explicitQuantities(text string) []parsedQty {
 	for _, idx := range matches {
 		if idx[0] > 0 && isDigitOrSep(text[idx[0]-1]) {
 			continue
+		}
+		if idx[1] < len(text) {
+			nextRune, _ := utf8.DecodeRuneInString(text[idx[1]:])
+			if unicode.IsLetter(nextRune) || unicode.IsDigit(nextRune) {
+				continue
+			}
 		}
 		val, err := strconv.Atoi(text[idx[2]:idx[3]])
 		if err != nil {
@@ -116,23 +120,6 @@ func compositionSaleQuantity(comp *OzonComposition) *SaleQuantity {
 	return &SaleQuantity{Text: txt, Value: val, Unit: unit, SourceID: "input:composition", SourceText: txt}
 }
 
-func normalizeQtyUnit(unit string) string {
-	switch {
-	case unit == "把":
-		return "piece"
-	case rePairUnit.MatchString(unit):
-		return "pair"
-	case reSetUnit.MatchString(unit):
-		return "set"
-	case reBoxUnit.MatchString(unit):
-		return "box"
-	case rePieceUnit.MatchString(unit):
-		return "piece"
-	default:
-		return strings.ToLower(unit)
-	}
-}
-
 func sameQty(aVal int, aUnit string, bVal int, bUnit string) bool {
-	return aVal == bVal && normalizeQtyUnit(aUnit) == normalizeQtyUnit(bUnit)
+	return aVal == bVal && AreOzonUnitsCompatible(aUnit, bUnit)
 }

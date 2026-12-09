@@ -1,0 +1,2 @@
+ALTER TABLE generation_runs ALTER COLUMN rule_version SET DEFAULT 14;
+ALTER TABLE project_sections ADD COLUMN IF NOT EXISTS shot_role VARCHAR(32) NOT NULL DEFAULT '';

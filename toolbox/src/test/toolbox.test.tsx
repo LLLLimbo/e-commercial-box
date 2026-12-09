@@ -667,4 +667,119 @@ describe('Stage 6 Live API DTO Mapping & Zero-Prompt Guards', () => {
     fireEvent.click(screen.getByText('1. 主图'));
     expect(screen.getByRole('button', { name: /换构图重新生成/ })).toBeEnabled();
   });
+
+  it('maps and renders V14 sellingPoints, shotRole badge, and contentWarnings without prompt leak', () => {
+    const mapped = fromBackendProjectDetail(
+      {
+        id: 'proj-v14',
+        name: 'V14 桌面收纳盒',
+        ozonProduct: { title: 'Органайзер', attributes: '', saleQuantity: '1 шт.' },
+        ozonReferences: [],
+        userDirection: '',
+        heroCount: 2,
+        detailCount: 0,
+        advancedMode: true,
+        briefCache: {
+          productName: 'Органайзер',
+          category: 'storage',
+          uncertainties: [],
+          ozonAnalysis: {
+            identity: 'acrylic organizer',
+            references: [],
+            facts: [{ id: 'f1', claim: '3 отсека', sourceId: 'a1', kind: 'appearance' }],
+            sellingPoints: [
+              {
+                id: 'sp1',
+                category: 'convenience_storage',
+                buyerNeed: '桌面不凌乱',
+                feature: '3 分区',
+                benefit: '分类收纳文具一目了然',
+                priority: 'high',
+              },
+            ],
+          },
+        },
+        reanalyzeCount: 0,
+        isReadonly: false,
+        remainingDays: 7,
+        expiresAt: new Date(Date.now() + 86400_000).toISOString(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        sections: [
+          {
+            id: 'sec-v14-1',
+            orderIndex: 0,
+            kind: 'HERO',
+            imageRole: 'catalog_main',
+            shotRole: 'hero_poster',
+            title: '主图',
+            objective: '桌面自然光使用场景',
+            buyerQuestion: '能装多少？',
+            editableCopy: 'Органайзер\n1 шт.',
+            userOverrideNote: '',
+            referenceAssetIds: [],
+          },
+        ],
+        assets: [],
+      },
+      'usr-1',
+      {},
+    );
+    const withWarnings = applyBackendRunDTO(mapped, {
+      id: 'run-v14',
+      projectId: 'proj-v14',
+      status: 'WAITING_PROMPTS',
+      stage: 'WAITING_PROMPTS',
+      contentWarnings: ['第 2 张建议补充使用场景'],
+      sections: [
+        {
+          id: 'sec-v14-1',
+          orderIndex: 0,
+          kind: 'HERO',
+          imageRole: 'catalog_main',
+          shotRole: 'hero_poster',
+          title: '主图',
+          objective: '桌面自然光使用场景',
+          buyerQuestion: '能装多少？',
+          editableCopy: 'Органайзер\n1 шт.',
+          userOverrideNote: '',
+          referenceAssetIds: [],
+        },
+      ],
+      images: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    expect(withWarnings.analysis?.sellingPoints).toHaveLength(1);
+    expect(withWarnings.sections[0].shotRole).toBe('hero_poster');
+    expect(withWarnings.contentWarnings).toEqual(['第 2 张建议补充使用场景']);
+    expect(findForbiddenTechnicalLeak(JSON.stringify(withWarnings))).toBeNull();
+
+    render(
+      <OzonCreationStudio
+        project={withWarnings}
+        quota={{ availableQuota: 10, frozenQuota: 0, totalGenerated: 0 }}
+        analyzing={false}
+        startingRun={false}
+        onChangeProject={vi.fn()}
+        onAnalyze={vi.fn().mockResolvedValue(undefined)}
+        onStartRun={vi.fn().mockResolvedValue(undefined)}
+        onOpenRedeem={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('analysis-selling-points').textContent).toContain('分类收纳文具一目了然');
+
+    render(
+      <AdvancedCopyConfirmView
+        project={withWarnings}
+        submitting={false}
+        onBackToStudio={vi.fn()}
+        onSubmitAnswer={vi.fn().mockResolvedValue(undefined)}
+        onConfirmCopy={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    expect(screen.getByTestId('content-warnings-banner').textContent).toContain('第 2 张建议补充使用场景');
+    expect(screen.getByText('场景海报')).toBeInTheDocument();
+  });
 });

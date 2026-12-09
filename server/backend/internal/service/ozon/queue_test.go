@@ -134,6 +134,9 @@ func TestAsyncRefineConcurrencyLimitsAndBoundedWorkers(t *testing.T) {
 					"identity":   "insulated bottle",
 					"references": []map[string]any{{"assetId": reqObj.AnchorAssetID, "role": "same_product", "reason": "main"}},
 					"facts":      []map[string]any{{"id": "f1", "claim": "нержавеющая сталь", "sourceId": reqObj.AnchorAssetID, "kind": "appearance"}},
+					"sellingPoints": []map[string]any{
+						{"id": "sp1", "category": "usage_scene", "buyerNeed": "Hydration", "feature": "Steel body", "benefit": "Durable daily bottle", "basis": "direct", "factIds": []string{"f1"}, "claimBoundary": "None", "priority": "high"},
+					},
 				},
 			})
 		case strings.Contains(usrTxt, "imageOrder"):
@@ -149,9 +152,9 @@ func TestAsyncRefineConcurrencyLimitsAndBoundedWorkers(t *testing.T) {
 			content = mustJSON(map[string]any{
 				"productName": "Bottle", "category": "drinkware", "facts": []string{"f1"}, "missingFields": []any{},
 				"sections": []map[string]any{
-					{"kind": "HERO", "title": "Main", "objective": "Obj", "buyerQuestion": "Q", "copy": "Бутылка 1 шт.", "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
-					{"kind": "DETAIL", "title": "Detail 1", "objective": "Obj", "buyerQuestion": "Q", "copy": "Сталь", "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
-					{"kind": "DETAIL", "title": "Detail 2", "objective": "Obj", "buyerQuestion": "Q", "copy": "Крышка", "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+					{"kind": "HERO", "title": "Main", "objective": "Nordic kitchen table usage scene", "buyerQuestion": "Q", "copy": "Бутылка 1 шт.", "shotRole": "hero_poster", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+					{"kind": "DETAIL", "title": "Detail 1", "objective": "Obj", "buyerQuestion": "Q", "copy": "Сталь", "shotRole": "feature_benefit", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+					{"kind": "DETAIL", "title": "Detail 2", "objective": "Obj", "buyerQuestion": "Q", "copy": "Крышка", "shotRole": "spec_and_contents", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
 				},
 			})
 		default:

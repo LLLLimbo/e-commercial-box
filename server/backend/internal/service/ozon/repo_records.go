@@ -36,6 +36,7 @@ type SectionRow struct {
 	OrderIndex        int
 	Kind              string
 	ImageRole         string
+	ShotRole          string
 	Title             string
 	Objective         string
 	BuyerQuestion     string
@@ -119,9 +120,12 @@ type RunCheckpoint struct {
 	Answers         []string               `json:"answers,omitempty"`
 	MissingFields   []MissingFieldDTO      `json:"missingFields,omitempty"`
 	PromptsApproved bool                   `json:"promptsApproved,omitempty"`
-	Images          []SectionImageProgress `json:"images,omitempty"`
-	ReleasedTotal   int                    `json:"releasedTotal,omitempty"`
-	Refine          *RefineCheckpoint      `json:"refine,omitempty"`
+	Images                 []SectionImageProgress `json:"images,omitempty"`
+	ReleasedTotal          int                    `json:"releasedTotal,omitempty"`
+	Refine                 *RefineCheckpoint      `json:"refine,omitempty"`
+	ContentWarnings        []string               `json:"contentWarnings,omitempty"`
+	PlanRepairAttempted    bool                   `json:"planRepairAttempted,omitempty"`
+	DirectionRepairAttempted bool                 `json:"directionRepairAttempted,omitempty"`
 }
 
 // RunRow mirrors generation_runs.

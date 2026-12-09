@@ -41,7 +41,7 @@ export const PromptsPage: React.FC = () => {
   const [previewMode, setPreviewMode] = useState<'single' | 'composition'>('single');
   const [sampleTitle, setSampleTitle] = useState('');
   const [sampleSpecs, setSampleSpecs] = useState('');
-  const [sampleMembers, setSampleMembers] = useState('粉底刷 x1, 散粉刷 x1, 眼影刷 x3');
+  const [sampleMembers, setSampleMembers] = useState('粉底刷 1 件, 散粉刷 1 件, 眼影刷 3 件');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewResult, setPreviewResult] = useState<PromptPreviewResponse | null>(null);
 

@@ -57,6 +57,14 @@ export interface BackendBriefCacheDTO {
       sourceId: string;
       kind?: string;
     }>;
+    sellingPoints?: Array<{
+      id: string;
+      category: string;
+      buyerNeed: string;
+      feature: string;
+      benefit: string;
+      priority: 'high' | 'medium' | 'low';
+    }>;
   } | null;
 }
 
@@ -84,6 +92,7 @@ export interface BackendSectionDTO {
   orderIndex: number;
   kind: 'HERO' | 'DETAIL';
   imageRole: 'catalog_main' | 'catalog_aux' | 'rich_detail';
+  shotRole?: string;
   title: string;
   objective: string;
   buyerQuestion: string;
@@ -155,6 +164,7 @@ export interface BackendRunDTO {
   errorCode?: string;
   errorMessage?: string;
   missingFields?: Array<{ field: string; question: string; blocking: boolean }>;
+  contentWarnings?: string[];
   sections?: BackendSectionDTO[];
   images: BackendSectionProgressDTO[];
   createdAt: string;
@@ -305,6 +315,14 @@ export function fromBackendBriefCache(
     visibleStructureSummary: brief.ozonAnalysis?.identity || `${brief.productName} (${brief.category})`,
     uncertainties: brief.uncertainties ?? [],
     facts,
+    sellingPoints: (brief.ozonAnalysis?.sellingPoints ?? []).map((sp) => ({
+      id: sp.id,
+      category: sp.category,
+      buyerNeed: sp.buyerNeed,
+      feature: sp.feature,
+      benefit: sp.benefit,
+      priority: sp.priority,
+    })),
     suggestedRoles: (brief.ozonAnalysis?.references ?? []).map((r) => ({
       refId: r.assetId,
       role: r.role as ReferenceRole,
@@ -341,6 +359,7 @@ export function mapBackendSection(
     orderIndex: sec.orderIndex,
     kind: sec.kind,
     imageRole: sec.imageRole,
+    shotRole: sec.shotRole,
     title: sec.title,
     objective: sec.objective,
     buyerQuestion: sec.buyerQuestion,
@@ -586,6 +605,7 @@ export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): 
     waitingQuestion: firstField
       ? { id: firstField.field, promptText: firstField.question }
       : null,
+    contentWarnings: run.contentWarnings ?? project.contentWarnings,
     sections: mergedSections,
     coverImageUrl:
       mergedSections[0]?.versions.at(-1)?.imageUrl ?? project.coverImageUrl,

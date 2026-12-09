@@ -477,7 +477,7 @@ func assertZeroPromptAndZeroPayment(t *testing.T, bodies ...[]byte) {
 	t.Helper()
 	forbidden := []string{
 		"storyboardPrompt", "dispatchedPrompt", "frozenRules", "dispatched_prompt", "storyboard_prompt",
-		"Rule V13", "商品规划模型", "Hero studio shot", "Lid closeup",
+		"Rule V13", "Rule V14", "OZON 事实硬底线", "商品规划模型", "Hero studio shot", "Lid closeup",
 		"alipay", "wechatPay", "stripe", "checkoutUrl", "buyUrl", "payUrl",
 	}
 	for _, raw := range bodies {
@@ -517,14 +517,17 @@ func startMockUpstreams(t *testing.T) (llm429, llmOK, evoSrv *httptest.Server, s
 					"identity":   "insulated steel mug",
 					"references": []map[string]any{{"assetId": reqObj.AnchorAssetID, "role": "same_product", "reason": "main"}},
 					"facts":      []map[string]any{{"id": "f1", "claim": "матовый корпус", "sourceId": reqObj.AnchorAssetID, "kind": "appearance"}},
+					"sellingPoints": []map[string]any{
+						{"id": "sp1", "category": "usage_scene", "buyerNeed": "Warm drink", "feature": "Steel body", "benefit": "Keeps coffee hot", "basis": "direct", "factIds": []string{"f1"}, "claimBoundary": "None", "priority": "high"},
+					},
 				},
 			})
 		case strings.Contains(sys, "商品规划模型"):
 			content = toJSON(map[string]any{
 				"productName": "Термокружка", "category": "drinkware", "facts": []string{"f1"}, "missingFields": []any{},
 				"sections": []map[string]any{
-					{"kind": "HERO", "title": "Главная", "objective": "Показать кружку", "buyerQuestion": "Зачем?", "copy": "Термокружка\n500 мл", "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
-					{"kind": "DETAIL", "title": "Детали", "objective": "Показать крышку", "buyerQuestion": "Удобно?", "copy": "Герметичная крышка", "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+					{"kind": "HERO", "title": "Главная", "objective": "Nordic kitchen table usage scene", "buyerQuestion": "Зачем?", "copy": "Термокружка\n500 мл", "shotRole": "hero_poster", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+					{"kind": "DETAIL", "title": "Детали", "objective": "Показать крышку", "buyerQuestion": "Удобно?", "copy": "Герметичная крышка", "shotRole": "feature_benefit", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
 				},
 			})
 		default:

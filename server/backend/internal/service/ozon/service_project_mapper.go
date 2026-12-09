@@ -36,7 +36,7 @@ func (s *Service) toProjectDetail(p ProjectRow, sections []SectionRow, assets []
 	secDTOs := make([]SectionDTO, 0, len(sections))
 	for _, sec := range sections {
 		secDTOs = append(secDTOs, SectionDTO{
-			ID: sec.ID, OrderIndex: sec.OrderIndex, Kind: sec.Kind, ImageRole: sec.ImageRole,
+			ID: sec.ID, OrderIndex: sec.OrderIndex, Kind: sec.Kind, ImageRole: sec.ImageRole, ShotRole: sec.ShotRole,
 			Title: sec.Title, Objective: sec.Objective, BuyerQuestion: sec.BuyerQuestion,
 			EditableCopy: sec.EditableCopy, UserOverrideNote: sec.UserOverrideNote,
 			ReferenceAssetIDs: sec.ReferenceAssetIDs, DisplaySpec: sec.DisplaySpec,

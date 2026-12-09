@@ -60,6 +60,7 @@ const FORBIDDEN_TECHNICAL_TERMS = [
   'storyboardprompt',
   'baseurl',
   'rule v13',
+  'rule v14',
   'grounding',
 ];
 

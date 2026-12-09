@@ -5,41 +5,6 @@ import (
 	"fmt"
 )
 
-// ValidateOzonDisplay checks composition display rules; the first catalog_main hero MUST be "complete".
-func ValidateOzonDisplay(display OzonDisplay, product OzonProduct, isHero bool) error {
-	if product.Composition == nil {
-		return errors.New("此任务未填写售卖组合")
-	}
-	if display.Mode != "complete" && display.Mode != "members" && display.Mode != "detail" {
-		return fmt.Errorf("invalid display mode %q", display.Mode)
-	}
-	if isHero && display.Mode != "complete" {
-		return errors.New("多件商品首张主图必须完整展示售卖组合")
-	}
-	if len(display.Members) == 0 {
-		return errors.New("展示成员不能为空")
-	}
-	expected := make(map[string]OzonMember, len(product.Composition.Members))
-	for _, m := range product.Composition.Members {
-		expected[m.ID] = m
-	}
-	seen := make(map[string]bool, len(display.Members))
-	for _, dm := range display.Members {
-		if seen[dm.MemberID] {
-			return errors.New("本图展示成员重复，请修正分镜")
-		}
-		seen[dm.MemberID] = true
-		mem, ok := expected[dm.MemberID]
-		if !ok || dm.Quantity <= 0 || dm.Quantity > mem.Quantity || (display.Mode == "complete" && dm.Quantity != mem.Quantity) {
-			return errors.New("本图展示数量与已确认的售卖组成不符，请修正分镜")
-		}
-	}
-	if display.Mode == "complete" && len(seen) != len(expected) {
-		return errors.New("整套展示必须包含全部售卖成员")
-	}
-	return nil
-}
-
 // CompositionReferenceIDs selects valid pixel reference IDs covering every required member in display.
 func CompositionReferenceIDs(ctx OzonContext, display OzonDisplay, requested []string) ([]string, error) {
 	if ctx.Analysis == nil {

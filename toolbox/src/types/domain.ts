@@ -52,12 +52,22 @@ export interface AnalysisFact {
   value: string;
 }
 
+export interface AnalysisSellingPoint {
+  id: string;
+  category: string;
+  buyerNeed: string;
+  feature: string;
+  benefit: string;
+  priority: 'high' | 'medium' | 'low';
+}
+
 export interface OzonAnalysisResult {
   productName: string;
   category: string;
   visibleStructureSummary: string;
   uncertainties: string[];
   facts: AnalysisFact[];
+  sellingPoints?: AnalysisSellingPoint[];
   suggestedRoles: Array<{ refId: string; role: ReferenceRole; reason?: string }>;
   reanalyzeCount: number;
   maxReanalyze: number;
@@ -84,6 +94,7 @@ export interface ProjectSection {
   orderIndex: number;
   kind: SectionKind;
   imageRole: ImageRole;
+  shotRole?: string;
   title: string;
   objective: string;
   buyerQuestion: string;
@@ -134,6 +145,7 @@ export interface ProjectRecord {
   runStatus: RunStatus | 'DRAFT';
   queuePosition?: number;
   waitingQuestion?: WaitingQuestion | null;
+  contentWarnings?: string[];
   sections: ProjectSection[];
   coverImageUrl?: string;
   isCachedLocally: boolean;

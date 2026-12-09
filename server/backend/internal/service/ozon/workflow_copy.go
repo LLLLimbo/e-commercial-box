@@ -18,10 +18,7 @@ func freezeSectionView(
 	isHero bool,
 ) *OzonReferenceSelection {
 	if ozCtx.Product.Composition != nil && pSec.Display != nil {
-		mIDs := make([]string, 0, len(pSec.Display.Members))
-		for _, m := range pSec.Display.Members {
-			mIDs = append(mIDs, m.MemberID)
-		}
+		mIDs := displayMemberIDs(pSec.Display)
 		if ozCtx.Analysis != nil {
 			sel, err := FreezeOzonMemberReferences(mIDs, dSec.MemberReferenceCrops, ozCtx.Analysis.References, pSec.ReferenceAssetIDs, sources, prompt, pSec.Display.Mode == "detail")
 			if err == nil {
@@ -79,8 +76,10 @@ func (s *Service) saveOneConfirmedSection(
 	pg ConfirmCopyPageInput,
 	prodRules string,
 ) error {
-	if ozCtx := run.Checkpoint.Ozon; ozCtx != nil {
-		if err := AssertOzonQuantityCopy(pg.EditableCopy, ozCtx.Quantity, ozCtx.Product.Composition, nil, nil); err != nil {
+	ozCtx := run.Checkpoint.Ozon
+	isTextless := IsOzonTextlessRequest("ru-RU", proj.UserDirection) || strings.TrimSpace(pg.EditableCopy) == ""
+	if ozCtx != nil && !isTextless {
+		if err := AssertOzonQuantityCopy(pg.EditableCopy, ozCtx.Quantity, ozCtx.Product.Composition, displayMemberIDs(sec.DisplaySpec), nil); err != nil {
 			return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, err.Error())
 		}
 	}
@@ -88,25 +87,10 @@ func (s *Service) saveOneConfirmedSection(
 		return err
 	}
 	internal, _ := s.repo.GetInternalPrompt(ctx, sec.ID)
-	sbPrompt := sec.Objective
-	if internal != nil && internal.StoryboardPrompt != "" {
-		sbPrompt = internal.StoryboardPrompt
-	}
-	if note := strings.TrimSpace(pg.UserOverrideNote); note != "" {
-		sbPrompt += "\nUser override note: " + note
-	}
-	dispatched := BuildOzonImagePrompt(sbPrompt, []string{pg.EditableCopy}, sec.OrderIndex, proj.HeroCount, prodRules, nil, "", nil, "")
+	sbPrompt := buildConfirmedStoryboardPrompt(sec, internal, pg.UserOverrideNote)
+	dispatched, refView, recompMeta := assembleConfirmedPrompt(run, proj, sec, internal, sbPrompt, pg.EditableCopy, prodRules, isTextless)
 	return s.repo.UpsertInternalPrompt(ctx, InternalPromptRow{
 		SectionID: sec.ID, RunID: run.ID, StoryboardPrompt: sbPrompt, DispatchedPrompt: dispatched,
+		ReferenceView: refView, RecompositionMeta: recompMeta,
 	})
-}
-
-func extractTextBlockStrings(blocks []directionTextBlock) []string {
-	out := make([]string, 0, len(blocks))
-	for _, b := range blocks {
-		if strings.TrimSpace(b.Text) != "" {
-			out = append(out, b.Text)
-		}
-	}
-	return out
 }

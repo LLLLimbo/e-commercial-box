@@ -827,6 +827,54 @@ export const OzonCreationStudio: React.FC<OzonCreationStudioProps> = ({
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                   {project.analysis.visibleStructureSummary}
                 </div>
+                {project.analysis.sellingPoints && project.analysis.sellingPoints.length > 0 && (
+                  <div
+                    data-testid="analysis-selling-points"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      paddingTop: 4,
+                      borderTop: '1px dashed var(--border-hairline)',
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      提炼核心卖点（用于 7 图规划）
+                    </div>
+                    {project.analysis.sellingPoints.slice(0, 4).map((sp) => (
+                      <div
+                        key={sp.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 11.5,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 600,
+                            padding: '1px 6px',
+                            borderRadius: 9999,
+                            background:
+                              sp.priority === 'high' ? 'var(--brand-pill-bg)' : 'var(--bg-surface)',
+                            color:
+                              sp.priority === 'high' ? 'var(--brand-pill-text)' : 'var(--text-muted)',
+                            border: '1px solid var(--border-hairline)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {sp.priority === 'high' ? '主推' : sp.priority === 'medium' ? '常规' : '补充'}
+                        </span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {sp.benefit}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {project.analysis.uncertainties.map((warn, i) => (
                   <div
                     key={i}

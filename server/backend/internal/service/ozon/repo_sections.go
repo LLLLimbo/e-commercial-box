@@ -19,12 +19,13 @@ func (r *Repo) UpsertSection(ctx context.Context, s SectionRow) (string, error) 
 	var id string
 	err := r.pool.QueryRow(ctx,
 		`INSERT INTO project_sections (
-			id, project_id, order_index, kind, image_role, title, objective, buyer_question,
+			id, project_id, order_index, kind, image_role, shot_role, title, objective, buyer_question,
 			editable_copy, user_override_note, reference_asset_ids, display_spec, current_asset_id
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 		ON CONFLICT (project_id, order_index) DO UPDATE SET
 			kind = EXCLUDED.kind,
 			image_role = EXCLUDED.image_role,
+			shot_role = EXCLUDED.shot_role,
 			title = EXCLUDED.title,
 			objective = EXCLUDED.objective,
 			buyer_question = EXCLUDED.buyer_question,
@@ -34,7 +35,7 @@ func (r *Repo) UpsertSection(ctx context.Context, s SectionRow) (string, error) 
 			display_spec = EXCLUDED.display_spec,
 			updated_at = now()
 		RETURNING id`,
-		s.ID, s.ProjectID, s.OrderIndex, s.Kind, s.ImageRole, s.Title, s.Objective, s.BuyerQuestion,
+		s.ID, s.ProjectID, s.OrderIndex, s.Kind, s.ImageRole, s.ShotRole, s.Title, s.Objective, s.BuyerQuestion,
 		s.EditableCopy, s.UserOverrideNote, refIDsJSON, dispJSON, s.CurrentAssetID,
 	).Scan(&id)
 	return id, err
@@ -43,7 +44,7 @@ func (r *Repo) UpsertSection(ctx context.Context, s SectionRow) (string, error) 
 // ListProjectSections lists sections ordered by order_index ascending.
 func (r *Repo) ListProjectSections(ctx context.Context, projectID string) ([]SectionRow, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, project_id, order_index, kind, image_role, title, objective, buyer_question,
+		`SELECT id, project_id, order_index, kind, image_role, shot_role, title, objective, buyer_question,
 			editable_copy, user_override_note, reference_asset_ids, display_spec, current_asset_id, created_at, updated_at
 		 FROM project_sections WHERE project_id = $1 ORDER BY order_index ASC`,
 		projectID,
@@ -66,7 +67,7 @@ func (r *Repo) ListProjectSections(ctx context.Context, projectID string) ([]Sec
 // GetSection fetches a single section verifying ownership via projects.user_id.
 func (r *Repo) GetSection(ctx context.Context, userID, sectionID string) (*SectionRow, error) {
 	row := r.pool.QueryRow(ctx,
-		`SELECT s.id, s.project_id, s.order_index, s.kind, s.image_role, s.title, s.objective, s.buyer_question,
+		`SELECT s.id, s.project_id, s.order_index, s.kind, s.image_role, s.shot_role, s.title, s.objective, s.buyer_question,
 			s.editable_copy, s.user_override_note, s.reference_asset_ids, s.display_spec, s.current_asset_id, s.created_at, s.updated_at
 		 FROM project_sections s
 		 JOIN projects p ON p.id = s.project_id
@@ -85,7 +86,7 @@ func scanSection(row pgx.Row) (SectionRow, error) {
 	var refsRaw, dispRaw []byte
 	var curID sql.NullString
 	err := row.Scan(
-		&s.ID, &s.ProjectID, &s.OrderIndex, &s.Kind, &s.ImageRole, &s.Title, &s.Objective, &s.BuyerQuestion,
+		&s.ID, &s.ProjectID, &s.OrderIndex, &s.Kind, &s.ImageRole, &s.ShotRole, &s.Title, &s.Objective, &s.BuyerQuestion,
 		&s.EditableCopy, &s.UserOverrideNote, &refsRaw, &dispRaw, &curID, &s.CreatedAt, &s.UpdatedAt,
 	)
 	if err != nil {

@@ -159,6 +159,9 @@ func TestOzonEndToEndPG17RustFSFailoverUncertainAnd7DayGate(t *testing.T) {
 					"identity":   "black insulated mug",
 					"references": []map[string]any{{"assetId": reqObj.AnchorAssetID, "role": "same_product", "reason": "main"}},
 					"facts":      []map[string]any{{"id": "f1", "claim": "матовый корпус", "sourceId": reqObj.AnchorAssetID, "kind": "appearance"}},
+					"sellingPoints": []map[string]any{
+						{"id": "sp1", "category": "usage_scene", "buyerNeed": "Hot coffee on desk", "feature": "Insulated matte body", "benefit": "Keeps drink warm at work", "basis": "direct", "factIds": []string{"f1"}, "claimBoundary": "No exact hours", "priority": "high"},
+					},
 				},
 			})
 		case strings.Contains(usrTxt, "imageOrder"):
@@ -174,8 +177,8 @@ func TestOzonEndToEndPG17RustFSFailoverUncertainAnd7DayGate(t *testing.T) {
 			content = mustJSON(map[string]any{
 				"productName": "Термокружка", "category": "drinkware", "facts": []string{"f1"}, "missingFields": []any{},
 				"sections": []map[string]any{
-					{"kind": "HERO", "title": "Главная", "objective": "Показать кружку", "buyerQuestion": "Зачем?", "copy": "Термокружка\n500 мл", "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
-					{"kind": "DETAIL", "title": "Детали", "objective": "Показать крышку", "buyerQuestion": "Удобно?", "copy": "Герметичная крышка", "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+					{"kind": "HERO", "title": "Главная", "objective": "Nordic kitchen table usage scene with mug in hand", "buyerQuestion": "Зачем?", "copy": "Термокружка\n500 мл", "shotRole": "hero_poster", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+					{"kind": "DETAIL", "title": "Детали", "objective": "Показать крышку", "buyerQuestion": "Удобно?", "copy": "Герметичная крышка", "shotRole": "feature_benefit", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
 				},
 			})
 		default:
@@ -439,4 +442,140 @@ func TestOzonEndToEndPG17RustFSFailoverUncertainAnd7DayGate(t *testing.T) {
 		t.Fatalf("expected ASSET_EXPIRED_FROM_CLOUD after 7d, got %v", err)
 	}
 	_ = base64.StdEncoding
+}
+
+func TestV14RepairLoopTriggeredOnceAndRecordsResidualWarnings(t *testing.T) {
+	db, s3 := setupPGAndS3(t)
+	ctx := context.Background()
+
+	userID := uuid.NewString()
+	_, err := db.Pool().Exec(ctx, `INSERT INTO users (id, phone, password_hash) VALUES ($1, $2, 'hash')`, userID, "137"+uuid.NewString()[:8])
+	if err != nil {
+		t.Fatalf("insert test user: %v", err)
+	}
+	aesKey := []byte("0123456789abcdef0123456789abcdef")
+	encKey, _ := router.EncryptAPIKey(aesKey, "sk-mock")
+
+	var planCalls, planRepairCalls, dirCalls, dirRepairCalls atomic.Int32
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		msgs, _ := body["messages"].([]any)
+		sys, _ := msgs[0].(map[string]any)["content"].(string)
+		usr, _ := msgs[1].(map[string]any)["content"].([]any)
+		usrTxt, _ := usr[0].(map[string]any)["text"].(string)
+
+		var content string
+		switch {
+		case strings.Contains(usrTxt, "anchorAssetId"):
+			var reqObj struct{ AnchorAssetID string `json:"anchorAssetId"` }
+			_ = json.Unmarshal([]byte(usrTxt), &reqObj)
+			content = mustJSON(map[string]any{
+				"name": "Кружка", "category": "drinkware", "uncertainties": []string{},
+				"ozonAnalysis": map[string]any{
+					"identity":      "mug",
+					"references":    []map[string]any{{"assetId": reqObj.AnchorAssetID, "role": "same_product", "reason": "main"}},
+					"facts":         []map[string]any{{"id": "f1", "claim": "матовый корпус", "sourceId": reqObj.AnchorAssetID, "kind": "appearance"}},
+					"sellingPoints": []map[string]any{{"id": "sp1", "category": "usage_scene", "buyerNeed": "N", "feature": "F", "benefit": "B", "basis": "direct", "factIds": []string{"f1"}, "claimBoundary": "C", "priority": "high"}},
+				},
+			})
+		case strings.Contains(usrTxt, "Fix all v14 plan validation issues"):
+			planRepairCalls.Add(1)
+			// Return repaired hero_poster, but leave 1 residual warning (still missing usage scene cue)
+			content = mustJSON(map[string]any{
+				"productName": "Кружка", "category": "drinkware", "facts": []string{"f1"}, "missingFields": []any{},
+				"sections": []map[string]any{
+					{"kind": "HERO", "title": "Главная", "objective": "Показать кружку крупно", "buyerQuestion": "Зачем?", "copy": "Кружка", "shotRole": "hero_poster", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+				},
+			})
+		case strings.Contains(sys, "商品规划模型"):
+			planCalls.Add(1)
+			// Deliberately wrong shotRole to trigger PLAN_REPAIR once
+			content = mustJSON(map[string]any{
+				"productName": "Кружка", "category": "drinkware", "facts": []string{"f1"}, "missingFields": []any{},
+				"sections": []map[string]any{
+					{"kind": "HERO", "title": "Главная", "objective": "白底静物", "buyerQuestion": "Зачем?", "copy": "Кружка", "shotRole": "detail_closeup", "sellingPointIds": []string{"sp1"}, "factIds": []string{"f1"}, "referenceAssetIds": []string{}},
+				},
+			})
+		case strings.Contains(usrTxt, "Fix all v14 storyboard direction issues"):
+			dirRepairCalls.Add(1)
+			content = mustJSON(map[string]any{
+				"concept": "nordic", "palette": []string{"#FFF"}, "typography": "sans",
+				"sections": []map[string]any{
+					{"sectionIndex": 0, "expression": "photo", "prompt": "Nordic kitchen scene", "textBlocks": []map[string]any{{"text": "Кружка", "role": "headline"}}},
+				},
+			})
+		default:
+			dirCalls.Add(1)
+			// Deliberately >3 hero textBlocks to trigger ART_DIRECTION_REPAIR once
+			content = mustJSON(map[string]any{
+				"concept": "nordic", "palette": []string{"#FFF"}, "typography": "sans",
+				"sections": []map[string]any{
+					{"sectionIndex": 0, "expression": "photo", "prompt": "Nordic kitchen scene", "textBlocks": []map[string]any{{"text": "1"}, {"text": "2"}, {"text": "3"}, {"text": "4"}}},
+				},
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(mustJSON(map[string]any{
+			"model": "gpt-6-luna", "choices": []map[string]any{{"finish_reason": "stop", "message": map[string]any{"content": content}}},
+		})))
+	}))
+	defer llmSrv.Close()
+
+	llmID := uuid.NewString()
+	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,priority,weight,max_concurrency,enabled) VALUES ($1,'llm-rep','llm_vision','openai_chat',$2,$3,'gpt-6-luna',1,100,10,true)`, llmID, llmSrv.URL, encKey)
+	t.Cleanup(func() {
+		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM provider_call_logs WHERE provider_id=$1`, llmID)
+		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id=$1`, llmID)
+		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id=$1`, userID)
+		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)
+	})
+
+	gw := router.NewGateway(router.NewPGStore(db.Pool()), aesKey, router.DefaultCircuitConfig(), http.DefaultClient, nil)
+	svc := NewService(db, s3, gw, newTestLedger(10), http.DefaultClient)
+	_ = svc.EnsureSeeded(ctx)
+
+	heroCnt, detailCnt := 1, 0
+	proj, err := svc.CreateProject(ctx, userID, CreateProjectInput{
+		Name: "Mug V14", OzonProduct: OzonProduct{Title: "Кружка", SaleQuantity: "1 шт"},
+		HeroCount: &heroCnt, DetailCount: &detailCnt, AdvancedMode: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	upPNG := makeTestPNG(400, 400, color.RGBA{R: 255, A: 255})
+	presign, err := svc.PresignUpload(ctx, userID, proj.ID, PresignUploadInput{
+		FileName: "main.png", MimeType: "image/png", FileSize: int64(len(upPNG)), Kind: "source_main",
+	})
+	if err != nil {
+		t.Fatalf("PresignUpload: %v", err)
+	}
+	putReq, _ := http.NewRequestWithContext(ctx, http.MethodPut, presign.UploadURL, bytes.NewReader(upPNG))
+	putReq.Header.Set("Content-Type", "image/png")
+	putResp, err := http.DefaultClient.Do(putReq)
+	if err != nil || putResp.StatusCode >= 300 {
+		t.Fatalf("RustFS presigned PUT failed: %v", err)
+	}
+	_ = putResp.Body.Close()
+	if _, err := svc.ConfirmUpload(ctx, userID, proj.ID, ConfirmUploadInput{
+		AssetID: presign.AssetID, ObjectKey: presign.ObjectKey, FileName: "main.png", MimeType: "image/png", Kind: "source_main",
+	}); err != nil {
+		t.Fatalf("ConfirmUpload: %v", err)
+	}
+
+	run, err := svc.StartRun(ctx, userID, proj.ID, "idem-v14-repair-"+uuid.NewString())
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	svc.processNextQueuedRun(ctx)
+	gotRun, err := svc.GetRun(ctx, userID, proj.ID, run.ID)
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if planCalls.Load() != 1 || planRepairCalls.Load() != 1 || dirCalls.Load() != 1 || dirRepairCalls.Load() != 1 {
+		t.Fatalf("expected single repair attempt each, got plan=%d/%d dir=%d/%d", planCalls.Load(), planRepairCalls.Load(), dirCalls.Load(), dirRepairCalls.Load())
+	}
+	if gotRun.Status != domain.RunStatusWaitingPrompts || len(gotRun.ContentWarnings) == 0 {
+		t.Fatalf("expected WAITING_PROMPTS with residual ContentWarnings, got status=%s warnings=%v", gotRun.Status, gotRun.ContentWarnings)
+	}
 }

@@ -16,6 +16,16 @@ const ROLE_TAG: Record<string, string> = {
   rich_detail: '富文本详情图',
 };
 
+const SHOT_ROLE_TAG: Record<string, string> = {
+  hero_poster: '场景海报',
+  usage_scene: '使用场景',
+  feature_benefit: '核心卖点',
+  spec_and_contents: '规格清单',
+  state_or_comparison: '状态对比',
+  bundle_overview: '套装总览',
+  detail_closeup: '工艺细节',
+};
+
 export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = ({
   project,
   submitting,
@@ -70,6 +80,32 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
 
       {/* Main Scroll Area */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {project.contentWarnings && project.contentWarnings.length > 0 && (
+          <div
+            data-testid="content-warnings-banner"
+            className="surface-card"
+            style={{
+              padding: '10px 14px',
+              background: 'var(--semantic-warning-bg)',
+              border: '1px solid var(--semantic-warning)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              fontSize: 12,
+              color: 'var(--semantic-warning)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+              <AlertTriangle size={14} />
+              <span>方案校验提示（建议确认后再出图）</span>
+            </div>
+            {project.contentWarnings.map((w, idx) => (
+              <div key={idx} style={{ color: 'var(--text-primary)' }}>
+                • {w}
+              </div>
+            ))}
+          </div>
+        )}
         {/* WAITING_INPUT Missing Parameters Card */}
         {isWaitingInput && project.waitingQuestion && (
           <div
@@ -161,6 +197,21 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
                   >
                     {ROLE_TAG[section.imageRole] || section.imageRole}
                   </span>
+                  {section.shotRole && SHOT_ROLE_TAG[section.shotRole] && (
+                    <span
+                      style={{
+                        fontSize: 11,
+                        padding: '2px 8px',
+                        borderRadius: 9999,
+                        background: 'var(--bg-elevated)',
+                        color: 'var(--text-secondary)',
+                        border: '1px solid var(--border-hairline)',
+                        fontWeight: 500,
+                      }}
+                    >
+                      {SHOT_ROLE_TAG[section.shotRole]}
+                    </span>
+                  )}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{section.buyerQuestion}</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

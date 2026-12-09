@@ -56,6 +56,7 @@ type SectionDTO struct {
 	OrderIndex        int          `json:"orderIndex"`
 	Kind              string       `json:"kind"`
 	ImageRole         string       `json:"imageRole"`
+	ShotRole          string       `json:"shotRole,omitempty"`
 	Title             string       `json:"title"`
 	Objective         string       `json:"objective"`
 	BuyerQuestion     string       `json:"buyerQuestion"`
@@ -175,6 +176,7 @@ type RunDTO struct {
 	ErrorCode       string               `json:"errorCode,omitempty"`
 	ErrorMessage    string               `json:"errorMessage,omitempty"`
 	MissingFields   []MissingFieldDTO    `json:"missingFields,omitempty"`
+	ContentWarnings []string             `json:"contentWarnings,omitempty"`
 	Sections        []SectionDTO         `json:"sections,omitempty"`
 	Images          []SectionProgressDTO `json:"images"`
 	CreatedAt       time.Time            `json:"createdAt"`

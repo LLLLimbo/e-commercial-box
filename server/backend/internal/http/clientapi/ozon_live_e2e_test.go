@@ -481,7 +481,7 @@ func (h *liveE2EHarness) watchSSEStream(ctx context.Context, projID, runID strin
 	for sc.Scan() {
 		line := sc.Text()
 		if strings.HasPrefix(line, "data:") {
-			for _, kw := range []string{"OZON 商品事实规则", "dispatchedPrompt", "storyboardPrompt", "frozenRules", "Exact copy"} {
+			for _, kw := range []string{"OZON 商品事实规则", "OZON 事实硬底线", "dispatchedPrompt", "storyboardPrompt", "frozenRules", "Exact copy"} {
 				if strings.Contains(line, kw) {
 					h.t.Errorf("SSE prompt leak %q in %s", kw, line)
 				}

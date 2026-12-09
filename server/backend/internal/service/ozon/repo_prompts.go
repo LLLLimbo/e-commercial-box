@@ -17,14 +17,22 @@ func NewRepo(pool *pgxpool.Pool) *Repo {
 	return &Repo{pool: pool}
 }
 
-// EnsurePromptTemplatesSeeded inserts all 7 default Rule V13 templates if not already present.
+// EnsurePromptTemplatesSeeded inserts or upgrades untouched built-in Rule V14 templates in prompt_templates.
 func (r *Repo) EnsurePromptTemplatesSeeded(ctx context.Context) error {
 	defaults := DefaultPromptTemplates()
 	for k, content := range defaults {
 		_, err := r.pool.Exec(ctx,
-			`INSERT INTO prompt_templates (key, content, default_content, version)
-			 VALUES ($1, $2, $2, 1)
-			 ON CONFLICT (key) DO NOTHING`,
+			`INSERT INTO prompt_templates (key, content, default_content, version, updated_at)
+			 VALUES ($1, $2, $2, 1, now())
+			 ON CONFLICT (key) DO UPDATE SET
+				content = CASE
+					WHEN prompt_templates.content = prompt_templates.default_content
+					  OR prompt_templates.updated_by IS NULL
+					THEN EXCLUDED.default_content
+					ELSE prompt_templates.content
+				END,
+				default_content = EXCLUDED.default_content
+			 WHERE prompt_templates.default_content <> EXCLUDED.default_content`,
 			k, content,
 		)
 		if err != nil {

@@ -176,17 +176,26 @@ func TestAdminServiceIntegrationWithPostgres(t *testing.T) {
 		t.Fatalf("ResetProviderCircuit failed: %+v err=%v", resetProv, err)
 	}
 
-	// 5. Prompts list, update, preview, reset
+	// 5. Prompts list, update, preview, reset (Rule V14 defaults & composition stage injection)
 	prompts, err := svc.ListPrompts(ctx)
 	if err != nil || len(prompts) < 7 {
 		t.Fatalf("ListPrompts failed: len=%d err=%v", len(prompts), err)
+	}
+	var groundingContent string
+	for _, p := range prompts {
+		if p.Key == "grounding" {
+			groundingContent = p.DefaultContent
+		}
+	}
+	if !strings.Contains(groundingContent, "OZON 事实硬底线") {
+		t.Fatalf("expected V14 grounding default content, got %q", groundingContent)
 	}
 	updPrompt, err := svc.UpdatePrompt(ctx, adm.ID, "direction", UpdatePromptRequest{Content: "Custom Direction v2"})
 	if err != nil || updPrompt.Content != "Custom Direction v2" {
 		t.Fatalf("UpdatePrompt failed: %+v err=%v", updPrompt, err)
 	}
 	prev, err := svc.PreviewPrompt(ctx, PromptPreviewRequest{Key: "direction", Mode: "composition"})
-	if err != nil || !strings.Contains(prev.AssembledPrompt, "Custom Direction v2") || len(prev.Sections) != 2 {
+	if err != nil || !strings.Contains(prev.AssembledPrompt, "Custom Direction v2") || len(prev.Sections) != 2 || !strings.Contains(prev.AssembledPrompt, "Rule V14") {
 		t.Fatalf("PreviewPrompt failed: %+v err=%v", prev, err)
 	}
 	rstPrompt, err := svc.ResetPrompt(ctx, adm.ID, "direction")
