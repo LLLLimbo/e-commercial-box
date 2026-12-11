@@ -65,7 +65,7 @@ function createBlankProject(userId: string): ProjectRecord {
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [theme, setTheme] = useState<ThemeMode>('dark');
   const [activeToolId, setActiveToolId] = useState('ozon-detail-studio');
   const [activeRoute, setActiveRoute] = useState<ActiveRoute>('studio');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -460,28 +460,39 @@ export const App: React.FC = () => {
       {/* Top Announcement Banner */}
       {topBanner && (
         <div
+          className="banner-strip"
           style={{
-            padding: '6px 16px',
-            background: 'var(--brand-pill-bg)',
-            color: 'var(--brand-pill-text)',
+            padding: '7px 16px',
+            background: 'var(--banner-bg)',
+            borderBottom: '1px solid var(--banner-border)',
+            color: 'var(--banner-text)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             fontSize: 12.5,
           }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-            <Info size={14} />
-            <strong>{topBanner.title}</strong>
-            <span>— {topBanner.bodyMd.replace(/\*\*/g, '')}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <Info size={14} style={{ color: 'var(--brand-primary-hover)', flexShrink: 0 }} />
+            <strong style={{ whiteSpace: 'nowrap' }}>{topBanner.title}</strong>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.9 }}>
+              — {topBanner.bodyMd.replace(/\*\*/g, '')}
+            </span>
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button type="button" onClick={() => setDrawerOpen(true)} style={{ fontWeight: 600 }}>
-              查看
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="pill-btn"
+              style={{ fontWeight: 600, fontSize: 12, color: 'var(--brand-primary-hover)', padding: '2px 8px' }}
+            >
+              详情 →
             </button>
             <button
               type="button"
               aria-label="关闭公告横幅"
+              className="pill-btn"
+              style={{ padding: 4, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
               onClick={() => {
                 setDismissedBannerId(topBanner.id);
                 handleMarkAnnouncementRead(topBanner.id);
@@ -495,8 +506,9 @@ export const App: React.FC = () => {
 
       {bannerMsg && (
         <div
+          className="banner-strip"
           style={{
-            padding: '6px 16px',
+            padding: '7px 16px',
             background: 'var(--semantic-danger-bg)',
             color: 'var(--semantic-danger)',
             fontSize: 12.5,
@@ -532,7 +544,8 @@ export const App: React.FC = () => {
           onSelectSupportGroup={(g) => setSelectedGroup(g)}
         />
 
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', background: 'var(--bg-window)' }}>
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', background: 'var(--bg-workspace)' }}>
+          <div key={activeRoute} className="view-enter" style={{ height: '100%', width: '100%', overflow: 'hidden' }}>
           {activeRoute === 'studio' && activeProject && (
             <OzonCreationStudio
               project={activeProject}
@@ -655,6 +668,7 @@ export const App: React.FC = () => {
               onLogout={handleLogout}
             />
           )}
+          </div>
         </div>
       </div>
 

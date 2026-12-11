@@ -92,12 +92,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <span style={{ color: 'var(--text-secondary)' }}>主题模式（Gemini 浅色默认 / 深色 / 跟随系统）</span>
+          <span style={{ color: 'var(--text-secondary)' }}>主题模式（暗夜工作室默认 / 浅色 / 跟随系统）</span>
           <div style={{ display: 'flex', gap: 8 }}>
             {(
               [
-                { value: 'light', label: '浅色（默认）' },
                 { value: 'dark', label: '深色模式' },
+                { value: 'light', label: '浅色模式' },
                 { value: 'system', label: '跟随系统' },
               ] as Array<{ value: ThemeMode; label: string }>
             ).map((opt) => {
@@ -112,9 +112,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     padding: '6px 14px',
                     fontSize: 12.5,
                     fontWeight: active ? 600 : 400,
-                    background: active ? 'var(--brand-pill-bg)' : 'var(--bg-elevated)',
-                    color: active ? 'var(--brand-pill-text)' : 'var(--text-secondary)',
-                    border: '1px solid var(--border-hairline)',
+                    background: active ? 'var(--brand-solid-gradient)' : 'var(--bg-elevated)',
+                    color: active ? '#ffffff' : 'var(--text-secondary)',
+                    border: active ? '1px solid transparent' : '1px solid var(--border-hairline)',
+                    boxShadow: active ? '0 2px 10px rgba(37, 99, 235, 0.35)' : 'none',
                   }}
                 >
                   {opt.label}
@@ -130,13 +131,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="text"
             value={exportDir}
             onChange={(e) => setExportDir(e.target.value)}
-            style={{
-              flex: 1,
-              padding: '7px 10px',
-              borderRadius: 'var(--radius-card)',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-elevated)',
-            }}
+            className="studio-input"
+            style={{ flex: 1, width: 'auto', padding: '7px 10px' }}
           />
           <button
             type="button"
@@ -144,8 +140,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               await tauriBridge.setLocalSetting('default_export_dir', exportDir, user.id);
               setStatusMsg('默认导出路径已保存');
             }}
-            className="pill-btn"
-            style={{ padding: '7px 14px', border: '1px solid var(--border-subtle)' }}
+            className="studio-btn-secondary"
+            style={{ padding: '7px 14px' }}
           >
             保存路径
           </button>
@@ -170,22 +166,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="text"
             value={newCacheDir}
             onChange={(e) => setNewCacheDir(e.target.value)}
-            style={{
-              flex: 1,
-              padding: '7px 10px',
-              borderRadius: 'var(--radius-card)',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-elevated)',
-            }}
+            className="studio-input"
+            style={{ flex: 1, width: 'auto', padding: '7px 10px' }}
           />
-          <button type="button" onClick={handleMigrateCacheDir} className="pill-btn" style={{ padding: '7px 14px', border: '1px solid var(--border-subtle)' }}>
+          <button type="button" onClick={handleMigrateCacheDir} className="studio-btn-secondary" style={{ padding: '7px 14px' }}>
             更改目录并迁移
           </button>
           <button
             type="button"
             onClick={() => setStatusMsg(`当前缓存目录：${cacheStats?.cacheDir}`)}
-            className="pill-btn"
-            style={{ padding: '7px 12px', border: '1px solid var(--border-subtle)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            className="studio-btn-secondary"
+            style={{ padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
             <FolderOpen size={13} /> 打开缓存文件夹
           </button>
@@ -195,8 +186,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={() => setCleanupModalMode('redownloadable_7d')}
-            className="pill-btn"
-            style={{ padding: '7px 14px', border: '1px solid var(--border-subtle)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            className="studio-btn-secondary"
+            style={{ padding: '7px 14px', display: 'inline-flex', alignItems: 'center', gap: 5 }}
           >
             <Trash2 size={13} /> 仅清理 7 天内可重下缓存
           </button>
@@ -238,16 +229,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             value={oldPwd}
             onChange={(e) => setOldPwd(e.target.value)}
             placeholder="原密码"
-            style={{ padding: '7px 10px', borderRadius: 'var(--radius-card)', border: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}
+            className="studio-input"
+            style={{ width: 170, padding: '7px 10px' }}
           />
           <input
             type="password"
             value={newPwd}
             onChange={(e) => setNewPwd(e.target.value)}
             placeholder="新密码（8-32位含字母数字）"
-            style={{ padding: '7px 10px', borderRadius: 'var(--radius-card)', border: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)', width: 220 }}
+            className="studio-input"
+            style={{ width: 220, padding: '7px 10px' }}
           />
-          <button type="submit" className="pill-btn" style={{ padding: '7px 16px', background: 'var(--brand-pill-bg)', color: 'var(--brand-pill-text)', fontWeight: 600 }}>
+          <button type="submit" className="studio-btn-primary" style={{ padding: '7px 16px' }}>
             修改登录密码
           </button>
         </form>
@@ -264,8 +257,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <button
           type="button"
           onClick={() => void onCheckUpdates()}
-          className="pill-btn"
-          style={{ padding: '7px 16px', border: '1px solid var(--border-subtle)', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          className="studio-btn-secondary"
+          style={{ padding: '7px 16px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
           <RefreshCw size={13} /> 手动检查更新
         </button>
@@ -276,17 +269,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
+          className="modal-backdrop"
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0,0,0,0.48)',
+            background: 'rgba(0,0,0,0.55)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 70,
           }}
         >
-          <div className="surface-card" style={{ width: 440, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
+          <div className="surface-card modal-panel" style={{ width: 440, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--semantic-warning)', marginBottom: 10 }}>
               <ShieldAlert size={18} />
               <h3 style={{ margin: 0, fontSize: 16 }}>确认清理本地缓存？</h3>

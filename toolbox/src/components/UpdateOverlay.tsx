@@ -25,6 +25,7 @@ export const UpdateOverlay: React.FC<UpdateOverlayProps> = ({
       <div
         role="dialog"
         aria-modal="true"
+        className="modal-backdrop"
         style={{
           position: 'fixed',
           inset: 0,
@@ -35,7 +36,7 @@ export const UpdateOverlay: React.FC<UpdateOverlayProps> = ({
           zIndex: 80,
         }}
       >
-        <div className="surface-card" style={{ width: 460, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
+        <div className="surface-card modal-panel" style={{ width: 460, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <ArrowUpCircle size={20} style={{ color: 'var(--brand-primary)' }} />
@@ -77,7 +78,7 @@ export const UpdateOverlay: React.FC<UpdateOverlayProps> = ({
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
             {!updateInfo.isForce && (
-              <button type="button" onClick={onCloseBubble} className="pill-btn" style={{ padding: '8px 16px' }}>
+              <button type="button" onClick={onCloseBubble} className="studio-btn-secondary" style={{ padding: '8px 16px' }}>
                 稍后更新
               </button>
             )}
@@ -98,7 +99,7 @@ export const UpdateOverlay: React.FC<UpdateOverlayProps> = ({
 
   return (
     <div
-      className="surface-card"
+      className="surface-card modal-panel"
       style={{
         position: 'fixed',
         right: 20,

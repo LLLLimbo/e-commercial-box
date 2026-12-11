@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, MessageCircle, Plus, Sparkles, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MessageCircle, Plus, Zap } from 'lucide-react';
 import type { ProjectRecord, SupportGroupItem } from '@/types/domain';
 
 interface SecondarySidebarProps {
@@ -36,15 +36,16 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
     return (
       <aside
         style={{
-          width: 40,
-          minWidth: 40,
-          background: 'var(--bg-window)',
+          width: 48,
+          minWidth: 48,
+          background: 'var(--bg-sidebar)',
           borderRight: '1px solid var(--border-hairline)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          paddingTop: 10,
+          paddingTop: 12,
           gap: 10,
+          transition: 'width 240ms var(--ease-gemini), min-width 240ms var(--ease-gemini)',
         }}
       >
         <button
@@ -52,20 +53,19 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
           onClick={onToggleCollapse}
           className="pill-btn"
           title="展开侧边栏"
-          style={{ width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+          style={{ width: 30, height: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}
         >
           <ChevronRight size={16} />
         </button>
         <button
           type="button"
           onClick={onCreateNew}
-          className="pill-btn"
+          className="studio-btn-primary"
           title="新建 Ozon 详情图"
           style={{
-            width: 30,
-            height: 30,
-            background: 'var(--brand-pill-bg)',
-            color: 'var(--brand-pill-text)',
+            width: 32,
+            height: 32,
+            borderRadius: 10,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -80,21 +80,22 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
   return (
     <aside
       style={{
-        width: 220,
-        minWidth: 220,
-        background: 'var(--bg-window)',
+        width: 224,
+        minWidth: 224,
+        background: 'var(--bg-sidebar)',
         borderRight: '1px solid var(--border-hairline)',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
         padding: '12px 10px',
         overflow: 'hidden',
+        transition: 'width 240ms var(--ease-gemini), min-width 240ms var(--ease-gemini)',
       }}
     >
       {/* Top Context Navigation */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+          <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
             Ozon 一键详情图
           </span>
           <button
@@ -111,25 +112,25 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
         <button
           type="button"
           onClick={onCreateNew}
-          className="gemini-btn-ai"
+          className="studio-btn-primary"
           style={{
             width: '100%',
-            padding: '8px 12px',
+            padding: '9px 12px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             gap: 6,
-            fontSize: 12.5,
+            fontSize: 13,
           }}
         >
-          <Sparkles size={14} />
+          <Plus size={15} />
           <span>新建 Ozon 详情图</span>
         </button>
 
         <div
           className="elevated-card"
           style={{
-            padding: '7px 10px',
+            padding: '8px 10px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -137,24 +138,31 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
           }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
-            <Zap size={13} style={{ color: 'var(--brand-primary)' }} /> 进行中任务
+            <Zap size={13} style={{ color: 'var(--brand-primary-hover)' }} />
+            <span>进行中任务</span>
+            {runningProjects.length > 0 && <span className="live-dot" />}
           </span>
           <span
             className="tabular-nums"
             style={{
+              minWidth: 20,
+              height: 20,
               padding: '0 7px',
               borderRadius: 9999,
               background: runningProjects.length > 0 ? 'var(--brand-pill-bg)' : 'var(--bg-hover)',
               color: runningProjects.length > 0 ? 'var(--brand-pill-text)' : 'var(--text-muted)',
               fontWeight: 600,
               fontSize: 11,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
             {runningProjects.length}
           </span>
         </div>
 
-        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '2px 6px', fontWeight: 500 }}>
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '4px 6px 0', fontWeight: 500 }}>
           最近作品
         </div>
         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3, flex: 1 }}>
@@ -165,18 +173,7 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
                 key={proj.id}
                 type="button"
                 onClick={() => onSelectProject(proj)}
-                className="pill-btn"
-                style={{
-                  width: '100%',
-                  padding: '6px 10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 6,
-                  textAlign: 'left',
-                  background: active ? 'var(--brand-pill-bg)' : 'transparent',
-                  color: active ? 'var(--brand-pill-text)' : 'var(--text-primary)',
-                }}
+                className={`sidebar-item ${active ? 'is-active' : ''}`}
               >
                 <span
                   style={{
@@ -189,7 +186,7 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
                 >
                   {proj.name}
                 </span>
-                <span className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
+                <span className="tabular-nums" style={{ fontSize: 11, color: active ? 'var(--brand-pill-text)' : 'var(--text-muted)', flexShrink: 0 }}>
                   {proj.heroCount + proj.detailCount}张
                 </span>
               </button>
@@ -210,8 +207,8 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
           gap: 6,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
-          <MessageCircle size={14} style={{ color: 'var(--semantic-success)' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, paddingBottom: 2 }}>
+          <MessageCircle size={14} style={{ color: 'var(--text-secondary)' }} />
           <span>售后微信交流群</span>
         </div>
         {supportGroups.map((group) => {
@@ -221,38 +218,38 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({
               key={group.id}
               type="button"
               onClick={() => onSelectSupportGroup(group)}
-              className="pill-btn"
+              className="sidebar-item"
               style={{
-                width: '100%',
-                padding: '5px 8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                padding: '5px 7px',
                 fontSize: 11.5,
-                textAlign: 'left',
               }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                <span
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 9999,
-                    background: isOpen ? 'var(--semantic-success)' : 'var(--text-muted)',
-                    flexShrink: 0,
-                  }}
-                />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                {isOpen ? (
+                  <span className="live-dot" />
+                ) : (
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: 9999,
+                      background: 'var(--text-muted)',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
                   {group.name}
                 </span>
               </span>
               <span
                 style={{
                   fontSize: 10.5,
-                  padding: '0 6px',
-                  borderRadius: 9999,
+                  padding: '1px 7px',
+                  borderRadius: 6,
                   background: isOpen ? 'var(--semantic-success-bg)' : 'var(--bg-hover)',
                   color: isOpen ? 'var(--semantic-success)' : 'var(--text-muted)',
+                  fontWeight: 500,
                   flexShrink: 0,
                 }}
               >

@@ -41,17 +41,18 @@ export const RedeemModal: React.FC<RedeemModalProps> = ({ open, onClose, onRedee
       role="dialog"
       aria-modal="true"
       aria-label="兑换码激活额度"
+      className="modal-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.45)',
+        background: 'rgba(0,0,0,0.55)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 65,
       }}
     >
-      <div className="surface-card" style={{ width: 420, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
+      <div className="surface-card modal-panel" style={{ width: 420, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 600 }}>
             <Gem size={16} style={{ color: 'var(--brand-primary)' }} />
@@ -105,13 +106,9 @@ export const RedeemModal: React.FC<RedeemModalProps> = ({ open, onClose, onRedee
               value={code}
               onChange={(e) => setCode(formatRedemptionCode(e.target.value))}
               placeholder="XXXX-XXXX-XXXX-XXXX"
-              className="tabular-nums"
+              className="studio-input tabular-nums"
               style={{
-                width: '100%',
                 padding: '10px 14px',
-                borderRadius: 'var(--radius-card)',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-elevated)',
                 fontSize: 15,
                 letterSpacing: '0.08em',
                 textAlign: 'center',
@@ -122,7 +119,7 @@ export const RedeemModal: React.FC<RedeemModalProps> = ({ open, onClose, onRedee
               <div style={{ fontSize: 12, color: 'var(--semantic-danger)' }}>{error}</div>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" onClick={onClose} className="pill-btn" style={{ padding: '8px 14px' }}>
+              <button type="button" onClick={onClose} className="studio-btn-secondary" style={{ padding: '8px 14px' }}>
                 取消
               </button>
               <button type="submit" disabled={loading} className="gemini-btn-ai" style={{ padding: '8px 18px' }}>

@@ -23,7 +23,7 @@ export const ResultFilmstrip: React.FC<ResultFilmstripProps> = ({
   <aside
     style={{
       borderRight: '1px solid var(--border-hairline)',
-      background: 'var(--bg-surface)',
+      background: 'var(--bg-sidebar)',
       overflowY: 'auto',
       padding: 10,
       display: 'flex',
@@ -37,7 +37,7 @@ export const ResultFilmstrip: React.FC<ResultFilmstripProps> = ({
     ]
       .filter((g) => g.items.length > 0)
       .map((group) => (
-        <div key={group.label} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div key={group.label} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', paddingLeft: 2 }}>
             {group.label}
           </div>
@@ -49,22 +49,28 @@ export const ResultFilmstrip: React.FC<ResultFilmstripProps> = ({
                 key={sec.id}
                 type="button"
                 onClick={() => onSelectSection(sec.id)}
-                style={{
-                  padding: 6,
-                  borderRadius: 12,
-                  border: isSel ? '2px solid var(--brand-primary)' : '1px solid var(--border-hairline)',
-                  background: isSel ? 'var(--brand-pill-bg)' : 'var(--bg-elevated)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                  textAlign: 'left',
-                }}
+                className={`filmstrip-item ${isSel ? 'is-selected' : ''}`}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
-                  <span className="tabular-nums" style={{ fontWeight: 600 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 }}>
+                  <span className="tabular-nums" style={{ fontWeight: 600, color: isSel ? 'var(--brand-pill-text)' : 'var(--text-primary)' }}>
                     {sec.orderIndex + 1}. {sec.imageRole === 'catalog_main' ? '主图' : sec.kind === 'HERO' ? '附图' : '详情'}
                   </span>
-                  {sec.status === 'ready' && <Check size={12} style={{ color: 'var(--semantic-success)' }} />}
+                  {sec.status === 'ready' && (
+                    <span
+                      style={{
+                        width: 15,
+                        height: 15,
+                        borderRadius: 9999,
+                        background: isSel ? 'var(--brand-primary)' : 'var(--semantic-success-bg)',
+                        color: isSel ? '#ffffff' : 'var(--semantic-success)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Check size={10} strokeWidth={2.75} />
+                    </span>
+                  )}
                   {sec.status === 'queued' && <Clock size={12} style={{ color: 'var(--brand-primary)' }} />}
                   {sec.status === 'generating' && <Sparkles size={12} className="gemini-sparkle-spin" style={{ color: 'var(--brand-primary)' }} />}
                   {sec.status === 'failed' && <AlertCircle size={12} style={{ color: 'var(--semantic-danger)' }} />}

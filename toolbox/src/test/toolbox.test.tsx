@@ -28,6 +28,7 @@ import { ResultStudioView } from '@/components/ResultStudioView';
 import { QuotaCenterView } from '@/components/QuotaCenterView';
 import { SettingsView } from '@/components/SettingsView';
 import { SupportGroupModal } from '@/components/SupportGroupModal';
+import { HistoryLibraryView } from '@/components/HistoryLibraryView';
 import type { ProjectRecord } from '@/types/domain';
 
 function makeSampleProject(overrides: Partial<ProjectRecord> = {}): ProjectRecord {
@@ -781,5 +782,88 @@ describe('Stage 6 Live API DTO Mapping & Zero-Prompt Guards', () => {
     );
     expect(screen.getByTestId('content-warnings-banner').textContent).toContain('第 2 张建议补充使用场景');
     expect(screen.getByText('场景海报')).toBeInTheDocument();
+  });
+});
+
+describe('UI Upgrade Interactions & Filtering', () => {
+  it('updates live character counters, toggles quick visual tags, and toggles advanced mode switch', () => {
+    const baseProj = makeSampleProject({
+      ozonProduct: {
+        ...makeSampleProject().ozonProduct,
+        title: 'ABC',
+        specifications: '12345',
+      },
+      userDirection: '',
+      advancedMode: false,
+    });
+    const onChangeProject = vi.fn();
+
+    render(
+      <OzonCreationStudio
+        project={baseProj}
+        quota={{ availableQuota: 48, frozenQuota: 0, totalGenerated: 0 }}
+        analyzing={false}
+        startingRun={false}
+        onChangeProject={onChangeProject}
+        onAnalyze={vi.fn().mockResolvedValue(undefined)}
+        onStartRun={vi.fn().mockResolvedValue(undefined)}
+        onOpenRedeem={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('3 / 2000字')).toBeInTheDocument();
+    expect(screen.getByText('5 / 12000字')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ 木纹背景' }));
+    expect(onChangeProject).toHaveBeenCalledWith(
+      expect.objectContaining({ userDirection: '木纹背景' }),
+    );
+
+    const switchInput = screen.getByRole('checkbox');
+    fireEvent.click(switchInput);
+    expect(onChangeProject).toHaveBeenCalledWith(
+      expect.objectContaining({ advancedMode: true }),
+    );
+  });
+
+  it('filters HistoryLibraryView cards by search query and retention filter pills', () => {
+    const now = Date.now();
+    const projects = [
+      makeSampleProject({
+        id: 'p-1',
+        name: '不锈钢保温杯 500ml',
+        runStatus: 'COMPLETED',
+        expiresAt: new Date(now + 5 * 86400_000).toISOString(),
+      }),
+      makeSampleProject({
+        id: 'p-2',
+        name: '桌面静音加湿器 320ml',
+        runStatus: 'RUNNING',
+        expiresAt: new Date(now - 86400_000).toISOString(),
+      }),
+    ];
+
+    render(
+      <HistoryLibraryView
+        projects={projects}
+        onOpenProject={vi.fn()}
+        onPullFromCloud={vi.fn()}
+        onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+        onCreateNew={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('不锈钢保温杯 500ml')).toBeInTheDocument();
+    expect(screen.getByText('桌面静音加湿器 320ml')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '已超期只读' }));
+    expect(screen.queryByText('不锈钢保温杯 500ml')).not.toBeInTheDocument();
+    expect(screen.getByText('桌面静音加湿器 320ml')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    const searchInput = screen.getByPlaceholderText('按作品名称搜索...');
+    fireEvent.change(searchInput, { target: { value: '保温杯' } });
+    expect(screen.getByText('不锈钢保温杯 500ml')).toBeInTheDocument();
+    expect(screen.queryByText('桌面静音加湿器 320ml')).not.toBeInTheDocument();
   });
 });

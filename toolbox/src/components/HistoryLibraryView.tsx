@@ -55,17 +55,16 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <div style={{ position: 'relative' }}>
-            <Search size={14} style={{ position: 'absolute', left: 11, top: 9, color: 'var(--text-muted)' }} />
+            <Search size={14} style={{ position: 'absolute', left: 12, top: 10, color: 'var(--text-muted)', pointerEvents: 'none' }} />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="按作品名称搜索..."
+              className="studio-input"
               style={{
-                padding: '6px 12px 6px 30px',
+                padding: '6px 12px 6px 32px',
                 borderRadius: 9999,
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface)',
                 width: 210,
               }}
             />
@@ -88,12 +87,13 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
                 onClick={() => setFilter(f.id)}
                 className="pill-btn"
                 style={{
-                  padding: '5px 12px',
+                  padding: '5px 13px',
                   fontSize: 12,
                   fontWeight: active ? 600 : 400,
-                  background: active ? 'var(--brand-pill-bg)' : 'var(--bg-surface)',
-                  color: active ? 'var(--brand-pill-text)' : 'var(--text-secondary)',
-                  border: '1px solid var(--border-hairline)',
+                  background: active ? 'var(--brand-solid-gradient)' : 'var(--bg-surface)',
+                  color: active ? '#ffffff' : 'var(--text-secondary)',
+                  border: active ? '1px solid transparent' : '1px solid var(--border-hairline)',
+                  boxShadow: active ? '0 2px 10px rgba(37, 99, 235, 0.35)' : 'none',
                 }}
               >
                 {f.label}
@@ -104,9 +104,9 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
       </div>
 
       {/* Grid */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <div style={{ flex: 1, overflowY: 'auto', paddingRight: 2 }}>
         {filtered.length === 0 ? (
-          <div className="surface-card" style={{ padding: 40, textAlign: 'center', marginTop: 20 }}>
+          <div className="surface-card card-enter" style={{ padding: 40, textAlign: 'center', marginTop: 20 }}>
             <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>暂无匹配的历史作品</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 14 }}>
               您可以切换筛选条件，或立即新建一套 Ozon 俄语详情图。
@@ -119,12 +119,13 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-              gap: 16,
-              paddingBottom: 16,
+              gridTemplateColumns: 'repeat(auto-fill, minmax(248px, 1fr))',
+              gap: 18,
+              paddingBottom: 18,
+              paddingTop: 4,
             }}
           >
-            {filtered.map((proj) => {
+            {filtered.map((proj, idx) => {
               const ret = evaluateRetention(proj.expiresAt, proj.isCachedLocally);
               const cover =
                 proj.coverImageUrl ||
@@ -133,12 +134,13 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
               return (
                 <div
                   key={proj.id}
-                  className="surface-card"
-                  style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+                  className="project-card card-enter"
+                  style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}
                 >
                   <button
                     type="button"
                     onClick={() => onOpenProject(proj)}
+                    className="project-card-cover"
                     style={{
                       position: 'relative',
                       width: '100%',
@@ -159,10 +161,12 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
                         position: 'absolute',
                         top: 10,
                         right: 10,
-                        padding: '2px 9px',
+                        padding: '3px 10px',
                         borderRadius: 9999,
-                        background: 'rgba(19, 19, 20, 0.72)',
-                        color: '#fff',
+                        background: 'rgba(9, 12, 19, 0.72)',
+                        backdropFilter: 'blur(8px)',
+                        border: '1px solid rgba(255, 255, 255, 0.14)',
+                        color: '#F8FAFC',
                         fontSize: 11,
                         fontWeight: 600,
                       }}
@@ -171,12 +175,12 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
                     </span>
                   </button>
 
-                  <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                  <div style={{ padding: 13, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <div
                         style={{
                           fontWeight: 600,
-                          fontSize: 13,
+                          fontSize: 13.5,
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
@@ -189,23 +193,24 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
                         aria-label={`删除作品 ${proj.name}`}
                         onClick={() => setPendingDelete(proj)}
                         className="pill-btn"
-                        style={{ padding: 4, color: 'var(--text-muted)' }}
+                        style={{ padding: 5, color: 'var(--text-muted)', flexShrink: 0 }}
                       >
                         <Trash2 size={14} />
                       </button>
                     </div>
 
-                    <div className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <div className="tabular-nums" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                       创建于 {formatShortDateTime(proj.createdAt)}
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingTop: 2 }}>
                       <span
                         className="tabular-nums"
                         style={{
                           fontSize: 11,
-                          padding: '2px 8px',
+                          padding: '2px 9px',
                           borderRadius: 9999,
+                          fontWeight: 500,
                           background:
                             ret.tier === 'safe'
                               ? 'var(--semantic-success-bg)'
@@ -228,7 +233,7 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
                           className="tabular-nums"
                           style={{
                             fontSize: 11,
-                            color: 'var(--text-secondary)',
+                            color: 'var(--text-muted)',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 4,
@@ -242,7 +247,7 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
                           onClick={() => onPullFromCloud(proj.id)}
                           style={{
                             fontSize: 11,
-                            color: 'var(--brand-primary)',
+                            color: 'var(--brand-primary-hover)',
                             fontWeight: 600,
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -268,23 +273,24 @@ export const HistoryLibraryView: React.FC<HistoryLibraryViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
+          className="modal-backdrop"
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0,0,0,0.48)',
+            background: 'rgba(0,0,0,0.55)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 70,
           }}
         >
-          <div className="surface-card" style={{ width: 440, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
+          <div className="surface-card modal-panel" style={{ width: 440, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
             <h3 style={{ margin: '0 0 10px', fontSize: 16 }}>确认删除作品「{pendingDelete.name}」？</h3>
             <p style={{ margin: '0 0 18px', fontSize: 13, color: 'var(--text-secondary)', lineHeight: '20px' }}>
               确定删除该作品吗？删除后将从您的所有登录设备同步移除（已消耗额度流水不受影响）。若仅想释放本机硬盘空间，请前往「设置 → 清理本地缓存」。
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" onClick={() => setPendingDelete(null)} className="pill-btn" style={{ padding: '7px 16px' }}>
+              <button type="button" onClick={() => setPendingDelete(null)} className="studio-btn-secondary" style={{ padding: '7px 16px' }}>
                 取消
               </button>
               <button

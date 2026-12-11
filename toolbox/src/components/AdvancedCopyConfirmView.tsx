@@ -54,7 +54,7 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
         style={{
           padding: '12px 20px',
           borderBottom: '1px solid var(--border-hairline)',
-          background: 'var(--bg-surface)',
+          background: 'var(--bg-sidebar)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -129,12 +129,9 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
               value={answerText}
               onChange={(e) => setAnswerText(e.target.value)}
               placeholder={project.waitingQuestion.placeholder || '请输入真实参数值'}
+              className="studio-input"
               style={{
-                width: '100%',
                 padding: '8px 12px',
-                borderRadius: 'var(--radius-card)',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface)',
               }}
             />
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
@@ -142,8 +139,8 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
                 type="button"
                 disabled={submitting}
                 onClick={() => void onSubmitAnswer({ skip: true })}
-                className="pill-btn"
-                style={{ padding: '7px 14px', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}
+                className="studio-btn-secondary"
+                style={{ padding: '7px 14px' }}
               >
                 按现有信息继续（不编造参数）
               </button>
@@ -171,12 +168,13 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
           return (
             <div
               key={section.id}
-              className="surface-card"
+              className="surface-card card-enter"
               style={{
                 padding: 16,
                 display: 'grid',
                 gridTemplateColumns: '220px 1fr',
                 gap: 16,
+                animationDelay: `${Math.min(idx, 8) * 35}ms`,
               }}
             >
               {/* Left Visual Summary */}
@@ -252,12 +250,9 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
                         [section.id]: { ...edit, editableCopy: e.target.value },
                       }))
                     }
+                    className="studio-input"
                     style={{
-                      width: '100%',
                       padding: '8px 10px',
-                      borderRadius: 'var(--radius-card)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-elevated)',
                     }}
                   />
                 </div>
@@ -276,12 +271,9 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
                       }))
                     }
                     placeholder="例如：换深木纹桌面 / 减少文字遮挡"
+                    className="studio-input"
                     style={{
-                      width: '100%',
                       padding: '7px 10px',
-                      borderRadius: 'var(--radius-card)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-elevated)',
                     }}
                   />
                 </div>
@@ -296,14 +288,14 @@ export const AdvancedCopyConfirmView: React.FC<AdvancedCopyConfirmViewProps> = (
         <footer
           style={{
             padding: '10px 20px',
-            background: 'var(--bg-surface)',
+            background: 'var(--bg-window)',
             borderTop: '1px solid var(--border-hairline)',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
           }}
         >
-          <button type="button" onClick={onBackToStudio} className="pill-btn" style={{ padding: '8px 16px', border: '1px solid var(--border-subtle)' }}>
+          <button type="button" onClick={onBackToStudio} className="studio-btn-secondary" style={{ padding: '8px 16px' }}>
             保存草稿并返回
           </button>
           <button

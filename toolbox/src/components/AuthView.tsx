@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, PawPrint, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
 import { apiClient } from '@/services/apiClient';
 import { tauriBridge } from '@/services/tauriBridge';
 import type { UserProfile } from '@/types/domain';
@@ -130,18 +130,18 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
 
   return (
     <div
+      className="canvas-stage"
       style={{
         height: '100vh',
         width: '100vw',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'var(--bg-window)',
         padding: 24,
       }}
     >
       <div
-        className="surface-card"
+        className="surface-card modal-panel"
         style={{
           width: 820,
           minHeight: 520,
@@ -171,13 +171,13 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                   height: 34,
                   borderRadius: 10,
                   background: 'rgba(255,255,255,0.16)',
+                  border: '1px solid rgba(255,255,255,0.2)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 18,
                 }}
               >
-                🐻
+                <PawPrint size={18} />
               </span>
               <div>
                 <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: '0.01em' }}>
@@ -193,10 +193,11 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'center', my: 12 } as React.CSSProperties}>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'center', margin: '12px 0' }}>
             <img
               src={SHOWCASE_CARD_A}
               alt="Ozon 俄语主图示例"
+              className="ambient-float"
               style={{
                 width: 116,
                 aspectRatio: '3 / 4',
@@ -209,12 +210,14 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
             <img
               src={SHOWCASE_CARD_B}
               alt="Ozon 俄语附图示例"
+              className="ambient-float"
               style={{
                 width: 116,
                 aspectRatio: '3 / 4',
                 borderRadius: 12,
                 boxShadow: '0 10px 24px rgba(0,0,0,0.32)',
                 transform: 'rotate(3deg) translateY(8px)',
+                animationDelay: '1.2s',
                 objectFit: 'cover',
               }}
             />
@@ -288,12 +291,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="请输入手机号"
+                    className="studio-input"
                     style={{
-                      width: '100%',
                       padding: '8px 12px 8px 34px',
-                      borderRadius: 'var(--radius-card)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-elevated)',
                     }}
                   />
                 </div>
@@ -313,13 +313,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                         value={smsCode}
                         onChange={(e) => setSmsCode(e.target.value.replace(/\D/g, ''))}
                         placeholder="6 位数字验证码"
-                        className="tabular-nums"
+                        className="studio-input tabular-nums"
                         style={{
-                          width: '100%',
                           padding: '8px 12px 8px 34px',
-                          borderRadius: 'var(--radius-card)',
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-elevated)',
                         }}
                       />
                     </div>
@@ -354,12 +350,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={mode === 'login' ? '请输入登录密码' : '8-32 位，含字母与数字'}
+                    className="studio-input"
                     style={{
-                      width: '100%',
                       padding: '8px 36px 8px 34px',
-                      borderRadius: 'var(--radius-card)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-elevated)',
                     }}
                   />
                   <button
@@ -401,12 +394,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="请再次输入密码"
+                    className="studio-input"
                     style={{
-                      width: '100%',
                       padding: '8px 12px',
-                      borderRadius: 'var(--radius-card)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-elevated)',
                     }}
                   />
                 </div>

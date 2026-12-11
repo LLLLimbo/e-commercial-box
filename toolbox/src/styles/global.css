@@ -30,6 +30,11 @@ select {
   color: inherit;
 }
 
+option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
 button {
   cursor: pointer;
   border: none;
@@ -44,7 +49,10 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* Gemini-inspired animations */
+/* ============================================================
+   GPU-Accelerated Keyframes
+   ============================================================ */
+
 @keyframes geminiShimmer {
   0% {
     background-position: -200% 0;
@@ -57,22 +65,22 @@ button:disabled {
 @keyframes geminiPulseSpin {
   0% {
     transform: scale(0.94) rotate(0deg);
-    opacity: 0.78;
+    opacity: 0.8;
   }
   50% {
-    transform: scale(1.06) rotate(180deg);
+    transform: scale(1.08) rotate(180deg);
     opacity: 1;
   }
   100% {
     transform: scale(0.94) rotate(360deg);
-    opacity: 0.78;
+    opacity: 0.8;
   }
 }
 
 @keyframes geminiImageEnter {
   0% {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.965);
   }
   100% {
     opacity: 1;
@@ -83,13 +91,147 @@ button:disabled {
 @keyframes geminiFadeBlock {
   0% {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(5px);
   }
   100% {
     opacity: 1;
     transform: translateY(0);
   }
 }
+
+@keyframes viewFadeSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cardEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerSlideIn {
+  0% {
+    opacity: 0.4;
+    transform: translateX(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes dropdownEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bannerSlideDown {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ctaSheen {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.08);
+    box-shadow: 0 0 0 4px rgba(52, 211, 153, 0);
+  }
+}
+
+@keyframes dropzoneFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes valuePop {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.65;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ambientFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+/* ============================================================
+   Animation Utility Classes
+   ============================================================ */
 
 .gemini-shimmer-box {
   background: linear-gradient(
@@ -99,11 +241,11 @@ button:disabled {
     var(--ai-shimmer-base) 76%
   );
   background-size: 220% 100%;
-  animation: geminiShimmer 2.1s var(--ease-gemini) infinite;
+  animation: geminiShimmer 2s var(--ease-gemini) infinite;
 }
 
 .gemini-sparkle-spin {
-  animation: geminiPulseSpin 3.6s linear infinite;
+  animation: geminiPulseSpin 3.4s linear infinite;
 }
 
 .gemini-image-enter {
@@ -111,47 +253,55 @@ button:disabled {
 }
 
 .gemini-fade-block {
-  animation: geminiFadeBlock 200ms var(--ease-gemini) forwards;
+  animation: geminiFadeBlock 220ms var(--ease-gemini) both;
 }
 
 .gemini-collapse {
   transition: all 240ms var(--ease-gemini);
 }
 
-.gemini-btn-ai {
-  position: relative;
-  background: var(--brand-primary);
-  color: #ffffff;
-  border-radius: var(--radius-pill);
-  font-weight: 600;
-  transition: transform 180ms var(--ease-gemini), box-shadow 200ms var(--ease-gemini), background-color 180ms var(--ease-gemini);
+.view-enter {
+  animation: viewFadeSlide 240ms var(--ease-gemini) both;
 }
 
-[data-theme='dark'] .gemini-btn-ai {
-  color: #062E6F;
+.card-enter {
+  animation: cardEnter 280ms var(--ease-gemini) both;
 }
 
-.gemini-btn-ai::before {
-  content: '';
-  position: absolute;
-  inset: -1.5px;
-  border-radius: var(--radius-pill);
-  background: var(--ai-gradient);
-  z-index: -1;
-  opacity: 0.55;
-  transition: opacity 200ms var(--ease-gemini);
+.modal-backdrop {
+  backdrop-filter: blur(6px);
+  animation: backdropFadeIn 180ms var(--ease-gemini) both;
 }
 
-.gemini-btn-ai:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(26, 115, 232, 0.25);
+.modal-panel {
+  animation: modalPopIn 220ms var(--ease-gemini) both;
 }
 
-.gemini-btn-ai:disabled {
-  opacity: 0.45;
-  transform: none;
-  box-shadow: none;
+.drawer-panel {
+  animation: drawerSlideIn 260ms var(--ease-gemini) both;
 }
+
+.dropdown-menu {
+  transform-origin: top right;
+  animation: dropdownEnter 160ms var(--ease-gemini) both;
+}
+
+.banner-strip {
+  animation: bannerSlideDown 220ms var(--ease-gemini) both;
+}
+
+.value-pop {
+  display: inline-block;
+  animation: valuePop 200ms var(--ease-spring) both;
+}
+
+.ambient-float {
+  animation: ambientFloat 4.8s ease-in-out infinite;
+}
+
+/* ============================================================
+   Surfaces, Cards & Controls
+   ============================================================ */
 
 .surface-card {
   background: var(--bg-surface);
@@ -168,11 +318,456 @@ button:disabled {
 
 .pill-btn {
   border-radius: var(--radius-pill);
-  transition: background-color 160ms var(--ease-gemini), color 160ms var(--ease-gemini), opacity 160ms var(--ease-gemini);
+  transition:
+    background-color 160ms var(--ease-gemini),
+    border-color 160ms var(--ease-gemini),
+    color 160ms var(--ease-gemini),
+    transform 140ms var(--ease-gemini),
+    opacity 160ms var(--ease-gemini);
 }
 
 .pill-btn:hover:not(:disabled) {
   background-color: var(--bg-hover);
+}
+
+.pill-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.studio-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  color: var(--text-primary);
+  outline: none;
+  transition:
+    border-color 180ms var(--ease-gemini),
+    box-shadow 180ms var(--ease-gemini),
+    background-color 180ms var(--ease-gemini);
+}
+
+.studio-input::placeholder {
+  color: var(--text-muted);
+}
+
+.studio-input:hover:not(:disabled):not(:focus) {
+  border-color: rgba(148, 163, 184, 0.34);
+}
+
+.studio-input:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.studio-btn-primary {
+  position: relative;
+  overflow: hidden;
+  background: var(--brand-solid-gradient);
+  color: #ffffff;
+  border-radius: 10px;
+  font-weight: 600;
+  box-shadow: 0 2px 12px rgba(37, 99, 235, 0.32);
+  transition:
+    transform 160ms var(--ease-gemini),
+    box-shadow 200ms var(--ease-gemini),
+    filter 160ms var(--ease-gemini),
+    opacity 160ms var(--ease-gemini);
+}
+
+.studio-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.07);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.42);
+}
+
+.studio-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.studio-btn-primary:disabled {
+  opacity: 0.48;
+  box-shadow: none;
+}
+
+.studio-btn-secondary {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  font-weight: 500;
+  transition:
+    background-color 160ms var(--ease-gemini),
+    border-color 160ms var(--ease-gemini),
+    color 160ms var(--ease-gemini),
+    transform 140ms var(--ease-gemini),
+    opacity 160ms var(--ease-gemini);
+}
+
+.studio-btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: rgba(148, 163, 184, 0.36);
+}
+
+.studio-btn-secondary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.studio-btn-secondary:disabled {
+  opacity: 0.45;
+}
+
+.gemini-btn-ai {
+  position: relative;
+  overflow: hidden;
+  background: var(--cta-ai-gradient);
+  color: #ffffff;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  box-shadow: 0 2px 14px rgba(37, 99, 235, 0.32);
+  transition:
+    transform 180ms var(--ease-gemini),
+    box-shadow 200ms var(--ease-gemini),
+    filter 180ms var(--ease-gemini),
+    opacity 180ms var(--ease-gemini);
+}
+
+.gemini-btn-ai::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: translateX(-160%) skewX(-20deg);
+  pointer-events: none;
+}
+
+.gemini-btn-ai:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 6px 22px rgba(37, 99, 235, 0.44);
+}
+
+.gemini-btn-ai:hover:not(:disabled)::after {
+  animation: ctaSheen 700ms var(--ease-gemini) forwards;
+}
+
+.gemini-btn-ai:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.gemini-btn-ai:disabled {
+  opacity: 0.45;
+  transform: none;
+  box-shadow: none;
+}
+
+/* AI Recognition Card */
+.ai-recognition-card {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--ai-card-bg);
+  border: 1px solid var(--ai-card-border);
+  transition: border-color 220ms var(--ease-gemini), box-shadow 220ms var(--ease-gemini);
+}
+
+.ai-recognition-card.is-analyzing {
+  border-color: rgba(96, 165, 250, 0.72);
+  box-shadow: 0 0 22px rgba(59, 130, 246, 0.22);
+}
+
+/* Upload Dropzone */
+.upload-dropzone {
+  border-radius: 12px;
+  border: 1.5px dashed var(--border-subtle);
+  background: var(--bg-input);
+  transition:
+    border-color 180ms var(--ease-gemini),
+    background-color 180ms var(--ease-gemini),
+    box-shadow 180ms var(--ease-gemini);
+}
+
+.upload-dropzone:hover {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.upload-dropzone.is-dragover {
+  border-color: var(--brand-primary);
+  background: var(--brand-pill-bg);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.upload-dropzone:hover .upload-cloud-icon,
+.upload-dropzone.is-dragover .upload-cloud-icon {
+  animation: dropzoneFloat 1.4s ease-in-out infinite;
+  color: var(--brand-primary);
+}
+
+/* Unified Stepper Control */
+.studio-stepper {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.studio-stepper-btn {
+  width: 28px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background-color 150ms var(--ease-gemini), color 150ms var(--ease-gemini), transform 120ms var(--ease-gemini);
+}
+
+.studio-stepper-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.studio-stepper-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.studio-stepper-btn:disabled {
+  opacity: 0.35;
+}
+
+/* Animated Toggle Switch */
+.studio-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.28);
+  border: 1px solid var(--border-subtle);
+  padding: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 220ms var(--ease-gemini), border-color 220ms var(--ease-gemini);
+}
+
+.studio-switch.is-checked {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.studio-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  transform: translateX(0);
+  transition: transform 240ms var(--ease-spring);
+}
+
+.studio-switch.is-checked .studio-switch-thumb {
+  transform: translateX(18px);
+}
+
+.studio-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+/* Rail & Sidebar Interactive Rows */
+.rail-item {
+  position: relative;
+  width: 50px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-secondary);
+  transition:
+    background-color 180ms var(--ease-gemini),
+    color 180ms var(--ease-gemini),
+    transform 150ms var(--ease-gemini);
+}
+
+.rail-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.rail-item.is-active {
+  background: var(--brand-pill-bg);
+  color: var(--brand-pill-text);
+  box-shadow: inset 0 0 0 1px var(--brand-pill-border);
+}
+
+.rail-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--brand-primary);
+}
+
+.sidebar-item {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  color: var(--text-secondary);
+  transition:
+    background-color 160ms var(--ease-gemini),
+    color 160ms var(--ease-gemini),
+    transform 140ms var(--ease-gemini);
+}
+
+.sidebar-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sidebar-item.is-active {
+  background: var(--brand-pill-bg);
+  color: var(--brand-pill-text);
+  box-shadow: inset 0 0 0 1px var(--brand-pill-border);
+}
+
+/* History Library Project Cards */
+.project-card {
+  background: var(--bg-surface);
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition:
+    transform 220ms var(--ease-gemini),
+    box-shadow 220ms var(--ease-gemini),
+    border-color 220ms var(--ease-gemini);
+}
+
+.project-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(59, 130, 246, 0.35);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.project-card-cover img {
+  transition: transform 320ms var(--ease-gemini);
+}
+
+.project-card:hover .project-card-cover img {
+  transform: scale(1.035);
+}
+
+/* Result Filmstrip & Canvas */
+.filmstrip-item {
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+  transition:
+    border-color 180ms var(--ease-gemini),
+    background-color 180ms var(--ease-gemini),
+    box-shadow 180ms var(--ease-gemini),
+    transform 160ms var(--ease-gemini);
+}
+
+.filmstrip-item:hover {
+  border-color: rgba(59, 130, 246, 0.38);
+  transform: translateY(-1px);
+}
+
+.filmstrip-item.is-selected {
+  border: 2px solid var(--brand-primary);
+  background: var(--brand-pill-bg);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.canvas-stage {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(37, 99, 235, 0.08) 0%, transparent 62%),
+    var(--bg-canvas);
+}
+
+.canvas-toolbar {
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-soft);
+  border-radius: 9999px;
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  max-width: 100%;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--border-subtle);
+  margin: 0 2px;
+}
+
+.readonly-amber-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--amber-card-bg);
+  border: 1px solid var(--amber-card-border);
+  color: var(--amber-card-text);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--semantic-success);
+  flex-shrink: 0;
+  animation: livePulse 2.4s ease-in-out infinite;
+}
+
+.chevron-rotate {
+  transition: transform 200ms var(--ease-gemini);
+}
+
+.chevron-rotate.is-open {
+  transform: rotate(180deg);
+}
+
+.win-close-btn:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.85) !important;
+  color: #ffffff !important;
 }
 
 /* Custom slim scrollbars */
@@ -186,12 +781,12 @@ button:disabled {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.25);
+  background: rgba(148, 163, 184, 0.24);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 128, 0.42);
+  background: rgba(148, 163, 184, 0.42);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -201,8 +796,28 @@ button:disabled {
   .gemini-fade-block,
   .gemini-collapse,
   .gemini-btn-ai,
-  .pill-btn {
+  .gemini-btn-ai::after,
+  .studio-btn-primary,
+  .studio-btn-secondary,
+  .pill-btn,
+  .view-enter,
+  .card-enter,
+  .modal-backdrop,
+  .modal-panel,
+  .drawer-panel,
+  .dropdown-menu,
+  .banner-strip,
+  .value-pop,
+  .ambient-float,
+  .live-dot,
+  .upload-cloud-icon,
+  .project-card,
+  .project-card-cover img,
+  .filmstrip-item,
+  .studio-switch-thumb,
+  .chevron-rotate {
     animation: none !important;
     transition: opacity 120ms linear !important;
+    transform: none !important;
   }
 }

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ChevronDown,
-  ChevronRight,
   RefreshCw,
   RotateCcw,
   Wand2,
@@ -35,8 +34,8 @@ export const ResultRefinePanel: React.FC<ResultRefinePanelProps> = ({
     <aside
       style={{
         borderLeft: '1px solid var(--border-hairline)',
-        background: 'var(--bg-surface)',
-        padding: 14,
+        background: 'var(--bg-sidebar)',
+        padding: 16,
         overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',
@@ -44,7 +43,7 @@ export const ResultRefinePanel: React.FC<ResultRefinePanelProps> = ({
       }}
     >
       {activeSection && (
-        <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+        <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' }}>
           当前：第 {activeSection.orderIndex + 1} 张 ·{' '}
           {activeSection.imageRole === 'catalog_main'
             ? '商品卡主图'
@@ -58,34 +57,26 @@ export const ResultRefinePanel: React.FC<ResultRefinePanelProps> = ({
       {retention.isReadOnly && retention.readonlyBannerText && (
         <div
           data-testid="readonly-notice"
-          className="elevated-card"
-          style={{
-            padding: 12,
-            fontSize: 12,
-            lineHeight: '18px',
-            color: 'var(--text-secondary)',
-            border: '1px solid var(--border-subtle)',
-          }}
+          className="readonly-amber-card gemini-fade-block"
         >
           {retention.readonlyBannerText}
         </div>
       )}
 
       {activeSection && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, opacity: retention.isReadOnly ? 0.52 : 1 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, opacity: retention.isReadOnly ? 0.56 : 1 }}>
           {activeSection.imageRole === 'catalog_main' && (
-            <div className="elevated-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="elevated-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 7 }}>
               <button
                 type="button"
                 disabled={retention.isReadOnly || isActiveBusy}
                 onClick={() => void onRefine(activeSection.id, 'recompose')}
-                className="pill-btn"
+                className="studio-btn-secondary"
                 style={{
                   width: '100%',
-                  padding: '8px 12px',
-                  background: 'var(--brand-pill-bg)',
-                  color: 'var(--brand-pill-text)',
+                  padding: '9px 12px',
                   fontWeight: 600,
+                  fontSize: 12.5,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -105,20 +96,17 @@ export const ResultRefinePanel: React.FC<ResultRefinePanelProps> = ({
             </div>
           )}
 
-          <div className="elevated-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="elevated-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 9 }}>
             <div style={{ fontWeight: 600, fontSize: 12.5 }}>局部微调 / 按要求修改</div>
             <textarea
               rows={3}
               disabled={retention.isReadOnly || isActiveBusy}
               value={repaintInstruction}
               onChange={(e) => setRepaintInstruction(e.target.value)}
-              placeholder="例如：把背景改为浅灰大理石，保留右侧主体"
+              placeholder="例如：把背景改为浅灰大理石，突出右侧主体"
+              className="studio-input"
               style={{
-                width: '100%',
-                padding: '7px 9px',
-                borderRadius: 10,
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface)',
+                padding: '8px 10px',
                 resize: 'vertical',
               }}
             />
@@ -130,13 +118,12 @@ export const ResultRefinePanel: React.FC<ResultRefinePanelProps> = ({
                 setRepaintInstruction('');
                 void onRefine(activeSection.id, 'repaint', text);
               }}
-              className="pill-btn"
+              className="studio-btn-secondary"
               style={{
                 width: '100%',
-                padding: '7px 12px',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
+                padding: '8px 12px',
                 fontWeight: 600,
+                fontSize: 12.5,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -149,13 +136,12 @@ export const ResultRefinePanel: React.FC<ResultRefinePanelProps> = ({
               type="button"
               disabled={retention.isReadOnly || isActiveBusy}
               onClick={() => void onRefine(activeSection.id, 'replay')}
-              className="pill-btn"
+              className="studio-btn-secondary"
               style={{
                 width: '100%',
-                padding: '7px 12px',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
+                padding: '8px 12px',
                 fontWeight: 500,
+                fontSize: 12.5,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -170,33 +156,34 @@ export const ResultRefinePanel: React.FC<ResultRefinePanelProps> = ({
 
       {/* Desensitized Traceability Panel (ZERO prompt) */}
       {activeSection && (
-        <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
+        <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 12 }}>
           <button
             type="button"
             onClick={() => setTraceExpanded((v) => !v)}
             style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 600, fontSize: 12.5 }}
           >
             <span>商品资料与溯源</span>
-            {traceExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <ChevronDown size={14} className={`chevron-rotate ${traceExpanded ? 'is-open' : ''}`} style={{ color: 'var(--text-muted)' }} />
           </button>
           {traceExpanded && (
-            <div className="tabular-nums" style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, color: 'var(--text-secondary)' }}>
+            <div className="tabular-nums gemini-fade-block" style={{ marginTop: 9, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
               <div>
                 尺寸：{activeVersion ? `${activeVersion.width}×${activeVersion.height}` : '900×1200'}{' '}
                 ({activeVersion?.ratioValid !== false ? '3:4 正常' : '比例待人工核对'})
               </div>
               <div>售卖数量：{activeSection.saleQuantityNote}</div>
               <div>参考图：{activeSection.referenceFileNames.join(', ') || '主图锚点'}</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 3 }}>
                 {activeSection.factsTags.map((tag) => (
                   <span
                     key={tag}
                     style={{
                       fontSize: 11,
-                      padding: '1px 7px',
-                      borderRadius: 9999,
+                      padding: '2px 8px',
+                      borderRadius: 6,
                       background: 'var(--bg-elevated)',
                       border: '1px solid var(--border-hairline)',
+                      color: 'var(--text-secondary)',
                     }}
                   >
                     {tag}

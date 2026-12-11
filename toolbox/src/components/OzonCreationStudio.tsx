@@ -45,7 +45,7 @@ export const OzonCreationStudio: React.FC<OzonCreationStudioProps> = ({
           flex: 1,
           minHeight: 0,
           display: 'grid',
-          gridTemplateColumns: '48% 52%',
+          gridTemplateColumns: 'minmax(0, 48fr) minmax(0, 52fr)',
           gap: 16,
           padding: 16,
           overflow: 'hidden',
@@ -66,8 +66,8 @@ export const OzonCreationStudio: React.FC<OzonCreationStudioProps> = ({
       <footer
         data-testid="budget-bar"
         style={{
-          padding: '10px 20px',
-          background: isZeroQuota || isInsufficient ? 'var(--semantic-warning-bg)' : 'var(--bg-surface)',
+          padding: '11px 20px',
+          background: isZeroQuota || isInsufficient ? 'var(--semantic-warning-bg)' : 'var(--bg-window)',
           borderTop: '1px solid var(--border-hairline)',
           display: 'flex',
           alignItems: 'center',
@@ -109,7 +109,7 @@ export const OzonCreationStudio: React.FC<OzonCreationStudioProps> = ({
           disabled={startingRun || project.references.length === 0 || totalOutputCount < 1}
           onClick={handlePrimaryAction}
           className="gemini-btn-ai tabular-nums"
-          style={{ padding: '9px 22px', display: 'inline-flex', alignItems: 'center', gap: 7 }}
+          style={{ padding: '9px 22px', borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 7 }}
         >
           <Sparkles size={15} />
           <span>

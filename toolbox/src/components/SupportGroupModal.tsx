@@ -32,10 +32,11 @@ export const SupportGroupModal: React.FC<SupportGroupModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`售后微信群二维码-${group.name}`}
+      className="modal-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.45)',
+        background: 'rgba(0,0,0,0.55)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -43,7 +44,7 @@ export const SupportGroupModal: React.FC<SupportGroupModalProps> = ({
       }}
     >
       <div
-        className="surface-card"
+        className="surface-card modal-panel"
         style={{
           width: 360,
           height: 440,
@@ -122,12 +123,10 @@ export const SupportGroupModal: React.FC<SupportGroupModalProps> = ({
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="pill-btn"
+          className="studio-btn-secondary"
           style={{
             width: '100%',
             padding: '9px 14px',
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border-subtle)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',

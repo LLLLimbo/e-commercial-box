@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
-  ChevronRight,
   Lock,
   Plus,
   Star,
   Trash2,
   Upload,
+  UploadCloud,
 } from 'lucide-react';
 import type {
   BundleMember,
@@ -146,10 +146,10 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
   return (
     <section
       className="surface-card"
-      style={{ padding: 16, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
+      style={{ padding: 18, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>[1] 商品素材与资料</h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+        <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 600 }}>[1] 商品素材与资料</h2>
         <span className="tabular-nums" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
           已上传 {project.references.length} 张 · {formatBytes(totalRefsBytes)} / 300 MB
         </span>
@@ -168,17 +168,15 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
           if (e.dataTransfer.files.length > 0) appendFiles(e.dataTransfer.files);
         }}
         onClick={() => !mainImage && fileInputRef.current?.click()}
+        className={`upload-dropzone ${dragOver ? 'is-dragover' : ''}`}
         style={{
-          borderRadius: 14,
-          border: `1.5px dashed ${dragOver ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-          background: dragOver ? 'var(--brand-pill-bg)' : 'var(--bg-elevated)',
-          padding: 14,
+          padding: mainImage ? 14 : '24px 16px',
           display: 'flex',
           alignItems: 'center',
           gap: 14,
-          minHeight: 148,
+          minHeight: 142,
+          flexShrink: 0,
           cursor: mainImage ? 'default' : 'pointer',
-          transition: 'all 180ms var(--ease-gemini)',
         }}
       >
         {mainImage ? (
@@ -186,8 +184,9 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
             <img
               src={mainImage.previewUrl}
               alt={mainImage.fileName}
+              className="gemini-image-enter"
               style={{
-                width: 90,
+                width: 88,
                 aspectRatio: '3 / 4',
                 objectFit: 'cover',
                 borderRadius: 10,
@@ -196,7 +195,7 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
               }}
             />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--brand-primary)', marginBottom: 4 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--brand-primary-hover)', marginBottom: 4 }}>
                 <Star size={12} fill="currentColor" /> 主图身份锚点（第 1 张锁定）
               </div>
               <div style={{ fontSize: 12.5, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -208,12 +207,10 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="pill-btn"
+                className="studio-btn-secondary"
                 style={{
                   marginTop: 8,
-                  padding: '4px 12px',
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-subtle)',
+                  padding: '5px 12px',
                   fontSize: 12,
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -225,11 +222,11 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
             </div>
           </>
         ) : (
-          <div style={{ width: '100%', textAlign: 'center', color: 'var(--text-secondary)' }}>
-            <Upload size={22} style={{ color: 'var(--brand-primary)', marginBottom: 6 }} />
-            <div style={{ fontWeight: 600, fontSize: 13 }}>拖拽商品图片 / Ctrl+V 粘贴 / 点击选择</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              支持 PNG / JPEG / WebP · 单张 ≤ 20MB · 不设张数上限
+          <div style={{ width: '100%', textAlign: 'center', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+            <UploadCloud size={30} className="upload-cloud-icon" style={{ color: 'var(--text-muted)', transition: 'color 180ms var(--ease-gemini)' }} />
+            <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--text-primary)' }}>拖拽商品图片 / Ctrl+V 粘贴 / 点击上传</div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              支持 PNG, JPEG, WebP · 单张 ≤ 20MB · 不设张数上限
             </div>
           </div>
         )}
@@ -247,18 +244,19 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
       </div>
 
       {uploadError && (
-        <div style={{ fontSize: 12, color: 'var(--semantic-danger)', padding: '6px 10px', borderRadius: 8, background: 'var(--semantic-danger-bg)' }}>
+        <div className="gemini-fade-block" style={{ fontSize: 12, color: 'var(--semantic-danger)', padding: '7px 10px', borderRadius: 8, background: 'var(--semantic-danger-bg)' }}>
           {uploadError}
         </div>
       )}
 
       {/* Thumbnail Strip & Click-to-Set-Main */}
       {project.references.length > 0 && (
-        <div>
+        <div className="gemini-fade-block">
           <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
             {project.references.map((ref, idx) => (
               <div
                 key={ref.id}
+                className="gemini-fade-block"
                 style={{
                   position: 'relative',
                   width: 64,
@@ -280,6 +278,8 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                     overflow: 'hidden',
                     padding: 0,
                     border: ref.isMainAnchor ? '2px solid var(--brand-primary)' : '1px solid var(--border-subtle)',
+                    boxShadow: ref.isMainAnchor ? '0 0 0 2px var(--focus-ring)' : 'none',
+                    transition: 'transform 160ms var(--ease-gemini), border-color 160ms var(--ease-gemini)',
                   }}
                 >
                   <img
@@ -295,12 +295,12 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                     onClick={() => handleRemoveRef(ref.id)}
                     style={{
                       position: 'absolute',
-                      top: 2,
-                      right: 2,
+                      top: 3,
+                      right: 3,
                       width: 18,
                       height: 18,
                       borderRadius: 9999,
-                      background: 'rgba(0,0,0,0.6)',
+                      background: 'rgba(9, 12, 19, 0.76)',
                       color: '#fff',
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -310,7 +310,7 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                     <Trash2 size={10} />
                   </button>
                 )}
-                <span style={{ fontSize: 10.5, color: ref.isMainAnchor ? 'var(--brand-primary)' : 'var(--text-muted)', fontWeight: ref.isMainAnchor ? 600 : 400 }}>
+                <span style={{ fontSize: 10.5, color: ref.isMainAnchor ? 'var(--brand-primary-hover)' : 'var(--text-muted)', fontWeight: ref.isMainAnchor ? 600 : 400 }}>
                   {ref.isMainAnchor ? '★图1(主)' : `图${idx + 1}`}
                 </span>
               </div>
@@ -318,12 +318,12 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
+              className="studio-btn-secondary"
               style={{
                 width: 64,
                 height: 80,
                 borderRadius: 10,
-                border: '1px dashed var(--border-subtle)',
-                background: 'var(--bg-elevated)',
+                borderStyle: 'dashed',
                 color: 'var(--text-secondary)',
                 display: 'flex',
                 flexDirection: 'column',
@@ -345,7 +345,7 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
       )}
 
       {/* Collapsible Product Details */}
-      <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
+      <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 12, flexShrink: 0 }}>
         <button
           type="button"
           onClick={() => setInfoExpanded((v) => !v)}
@@ -360,58 +360,57 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
           }}
         >
           <span>商品资料（按需填写）</span>
-          {infoExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          <ChevronDown size={15} className={`chevron-rotate ${infoExpanded ? 'is-open' : ''}`} style={{ color: 'var(--text-muted)' }} />
         </button>
 
         {infoExpanded && (
-          <div className="gemini-collapse" style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+          <div className="gemini-fade-block" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10 }}>
             <div>
-              <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                原始商品标题（可选，≤ 2000 字）
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                <label style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)' }}>
+                  商品名称（按需填写）
+                </label>
+                <span className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  {project.ozonProduct.title.length} / 2000字
+                </span>
+              </div>
               <input
                 type="text"
                 maxLength={2000}
                 value={project.ozonProduct.title}
                 onChange={(e) => updateProduct({ title: e.target.value })}
                 placeholder="例如：304不锈钢便携保温杯 500ml 车载弹盖随行杯"
-                style={{
-                  width: '100%',
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-card)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-elevated)',
-                }}
+                className="studio-input"
+                style={{ padding: '9px 12px' }}
               />
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                规格与真实资料（可选，≤ 12000 字）
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                <label style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)' }}>
+                  规格与核心卖点（可选）
+                </label>
+                <span className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  {project.ozonProduct.specifications.length} / 12000字
+                </span>
+              </div>
               <textarea
                 rows={3}
                 maxLength={12000}
                 value={project.ozonProduct.specifications}
                 onChange={(e) => updateProduct({ specifications: e.target.value })}
-                placeholder="填写已知尺寸、材质、成分、容量等真实参数（未知参数请留空，系统不编造）"
-                style={{
-                  width: '100%',
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-card)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-elevated)',
-                  resize: 'vertical',
-                }}
+                placeholder="输入尺寸、材质、成分、容量等真实参数（未知参数请留空，系统不编造）"
+                className="studio-input"
+                style={{ padding: '9px 12px', resize: 'vertical' }}
               />
             </div>
 
             {/* Sale Mode 3-way selector */}
             <div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                售卖形式
+              <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 6 }}>
+                品类形式
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {(
                   [
                     { key: 'regular', label: '常规商品' },
@@ -427,12 +426,13 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                       onClick={() => updateProduct({ saleMode: opt.key })}
                       className="pill-btn"
                       style={{
-                        padding: '5px 12px',
+                        padding: '6px 14px',
                         fontSize: 12,
                         fontWeight: active ? 600 : 400,
-                        background: active ? 'var(--brand-pill-bg)' : 'var(--bg-elevated)',
-                        color: active ? 'var(--brand-pill-text)' : 'var(--text-secondary)',
-                        border: '1px solid var(--border-hairline)',
+                        background: active ? 'var(--brand-solid-gradient)' : 'var(--bg-input)',
+                        color: active ? '#ffffff' : 'var(--text-secondary)',
+                        border: active ? '1px solid transparent' : '1px solid var(--border-subtle)',
+                        boxShadow: active ? '0 2px 10px rgba(37, 99, 235, 0.35)' : 'none',
                       }}
                     >
                       {opt.label}
@@ -443,28 +443,23 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
             </div>
 
             {project.ozonProduct.saleMode === 'regular' && (
-              <div>
-                <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                  售卖数量（可选，留空时不默认 1 件）
+              <div className="gemini-fade-block">
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 5 }}>
+                  售卖数量（可选）
                 </label>
                 <input
                   type="text"
                   value={project.ozonProduct.saleQuantity}
                   onChange={(e) => updateProduct({ saleQuantity: e.target.value })}
                   placeholder="例：1件 / 2双 / 留空不默认"
-                  style={{
-                    width: '100%',
-                    padding: '7px 10px',
-                    borderRadius: 'var(--radius-card)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-elevated)',
-                  }}
+                  className="studio-input"
+                  style={{ padding: '8px 12px' }}
                 />
               </div>
             )}
 
             {project.ozonProduct.saleMode === 'multipack' && (
-              <div className="elevated-card" style={{ padding: 10, display: 'grid', gridTemplateColumns: '1fr 70px 64px', gap: 8 }}>
+              <div className="elevated-card gemini-fade-block" style={{ padding: 10, display: 'grid', gridTemplateColumns: '1fr 70px 64px', gap: 8 }}>
                 <input
                   type="text"
                   value={project.ozonProduct.multipackMember.name}
@@ -474,7 +469,8 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                     })
                   }
                   placeholder="单品名称（如 化妆刷）"
-                  style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}
+                  className="studio-input"
+                  style={{ padding: '6px 8px', borderRadius: 8 }}
                 />
                 <input
                   type="number"
@@ -488,8 +484,8 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                       },
                     })
                   }
-                  className="tabular-nums"
-                  style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}
+                  className="studio-input tabular-nums"
+                  style={{ padding: '6px 8px', borderRadius: 8 }}
                 />
                 <input
                   type="text"
@@ -500,13 +496,14 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                     })
                   }
                   placeholder="单位"
-                  style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}
+                  className="studio-input"
+                  style={{ padding: '6px 8px', borderRadius: 8 }}
                 />
               </div>
             )}
 
             {project.ozonProduct.saleMode === 'bundle' && (
-              <div className="elevated-card gemini-collapse" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="elevated-card gemini-fade-block" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
                   <span style={{ fontWeight: 600 }}>组合套装成员列表（整体固定 1 套）</span>
                   <button
@@ -524,7 +521,7 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                         ],
                       })
                     }
-                    style={{ color: 'var(--brand-primary)', fontWeight: 600 }}
+                    style={{ color: 'var(--brand-primary-hover)', fontWeight: 600 }}
                   >
                     + 添加成员
                   </button>
@@ -536,7 +533,8 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                       value={member.name}
                       onChange={(e) => updateBundleMember(member.id, { name: e.target.value })}
                       placeholder="成员名称"
-                      style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}
+                      className="studio-input"
+                      style={{ padding: '5px 8px', borderRadius: 8 }}
                     />
                     <input
                       type="number"
@@ -545,15 +543,16 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                       onChange={(e) =>
                         updateBundleMember(member.id, { quantity: Math.max(1, Number(e.target.value) || 1) })
                       }
-                      className="tabular-nums"
-                      style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}
+                      className="studio-input tabular-nums"
+                      style={{ padding: '5px 8px', borderRadius: 8 }}
                     />
                     <input
                       type="text"
                       value={member.unit}
                       onChange={(e) => updateBundleMember(member.id, { unit: e.target.value })}
                       placeholder="单位"
-                      style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}
+                      className="studio-input"
+                      style={{ padding: '5px 8px', borderRadius: 8 }}
                     />
                     <button
                       type="button"
@@ -577,7 +576,7 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
 
       {/* Reference Role & Member Binding */}
       {project.references.length > 0 && (
-        <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
+        <div className="gemini-fade-block" style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 12, flexShrink: 0 }}>
           <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
             参考图用途与成员绑定
           </div>
@@ -591,7 +590,7 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <span style={{ fontSize: 12, fontWeight: 600 }}>图{idx + 1}</span>
                   {ref.isMainAnchor ? (
-                    <span style={{ fontSize: 12, color: 'var(--brand-primary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ fontSize: 12, color: 'var(--brand-primary-hover)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <Lock size={12} /> 同款整体（身份锚点锁定）
                     </span>
                   ) : (
@@ -606,12 +605,11 @@ export const ProductMaterialsPanel: React.FC<ProductMaterialsPanelProps> = ({
                           ),
                         });
                       }}
+                      className="studio-input"
                       style={{
                         flex: 1,
                         padding: '4px 8px',
                         borderRadius: 8,
-                        border: '1px solid var(--border-subtle)',
-                        background: 'var(--bg-surface)',
                         fontSize: 12,
                       }}
                     >

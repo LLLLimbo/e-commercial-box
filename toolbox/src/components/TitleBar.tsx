@@ -1,5 +1,17 @@
-import React, { useState } from 'react';
-import { Bell, ArrowUpCircle, Gem, LogOut, KeyRound, Minus, Square, X, ChevronDown } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowUpCircle,
+  Bell,
+  ChevronDown,
+  Gem,
+  KeyRound,
+  LogOut,
+  Minus,
+  PawPrint,
+  Square,
+  User,
+  X,
+} from 'lucide-react';
 import type { ActiveRoute, AppUpdateInfo, QuotaSummary, UserProfile } from '@/types/domain';
 import { isMacOSPlatform, tauriBridge } from '@/services/tauriBridge';
 
@@ -29,7 +41,21 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onLogout,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const macOS = isMacOSPlatform();
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleClickOutside);
+    return () => window.removeEventListener('mousedown', handleClickOutside);
+  }, [menuOpen]);
+
+  const segments = breadcrumb.split(' > ');
 
   return (
     <header
@@ -49,27 +75,54 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       }}
     >
       {/* Left Brand + Breadcrumb */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-        <span style={{ fontSize: 16 }}>🐻</span>
-        <span style={{ fontWeight: 600, fontSize: 13.5, whiteSpace: 'nowrap' }}>
-          熊掌柜Ozon工具箱
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+        <span
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 7,
+            background: 'var(--brand-pill-bg)',
+            border: '1px solid var(--brand-pill-border)',
+            color: 'var(--brand-primary-hover)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <PawPrint size={14} />
         </span>
-        <span style={{ color: 'var(--text-muted)' }}>|</span>
+        <span style={{ fontWeight: 600, fontSize: 13.5, whiteSpace: 'nowrap', letterSpacing: '0.01em' }}>
+          熊掌柜 Ozon工具箱
+        </span>
+        <span style={{ color: 'var(--border-subtle)', fontSize: 13 }}>|</span>
         <span
           style={{
             fontSize: 12.5,
-            color: 'var(--text-secondary)',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
           }}
         >
-          {breadcrumb}
+          {segments.map((seg, idx) => {
+            const isLast = idx === segments.length - 1;
+            return (
+              <React.Fragment key={`${seg}-${idx}`}>
+                {idx > 0 && <span style={{ color: 'var(--text-muted)' }}>&gt;</span>}
+                <span style={{ color: isLast ? 'var(--text-secondary)' : 'var(--text-muted)', fontWeight: isLast ? 500 : 400 }}>
+                  {seg}
+                </span>
+              </React.Fragment>
+            );
+          })}
         </span>
       </div>
 
       {/* Right Action Pills + Window Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
         <button
           type="button"
           onClick={onOpenAnnouncements}
@@ -77,27 +130,32 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 5,
-            padding: '4px 10px',
-            background: 'var(--bg-surface)',
+            gap: 6,
+            padding: '4px 11px',
+            background: 'var(--bg-elevated)',
             border: '1px solid var(--border-hairline)',
             fontSize: 12,
           }}
           title="查看系统公告"
         >
-          <Bell size={13} />
+          <Bell size={13} style={{ color: 'var(--text-secondary)' }} />
           <span>公告</span>
           {unreadAnnouncementCount > 0 && (
             <span
               className="tabular-nums"
               style={{
-                background: 'var(--semantic-danger)',
+                background: '#EF4444',
                 color: '#fff',
                 borderRadius: 9999,
+                minWidth: 16,
+                height: 16,
                 padding: '0 5px',
                 fontSize: 10.5,
                 lineHeight: '16px',
-                fontWeight: 600,
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
               {unreadAnnouncementCount}
@@ -116,15 +174,19 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             alignItems: 'center',
             gap: 6,
             padding: '4px 12px',
-            background: quota.availableQuota === 0 ? 'var(--semantic-warning-bg)' : 'var(--bg-surface)',
-            color: quota.availableQuota === 0 ? 'var(--semantic-warning)' : 'var(--text-primary)',
-            border: '1px solid var(--border-hairline)',
+            background: quota.availableQuota === 0 ? 'var(--semantic-warning-bg)' : 'var(--bg-elevated)',
+            color: quota.availableQuota === 0 ? 'var(--semantic-warning)' : 'var(--text-secondary)',
+            border: `1px solid ${quota.availableQuota === 0 ? 'var(--amber-card-border)' : 'var(--border-hairline)'}`,
             fontSize: 12,
-            fontWeight: 500,
           }}
         >
-          <Gem size={13} style={{ color: 'var(--brand-primary)' }} />
-          <span>剩余: {quota.availableQuota}张 · 兑换码</span>
+          <span>可用额度</span>
+          <Gem size={13} style={{ color: 'var(--brand-primary-hover)' }} />
+          <strong style={{ color: quota.availableQuota === 0 ? 'var(--semantic-warning)' : 'var(--text-primary)' }}>
+            {quota.availableQuota} 张
+          </strong>
+          <span style={{ color: 'var(--text-muted)' }}>·</span>
+          <span>兑换码</span>
         </button>
 
         {updateInfo.available && (
@@ -138,6 +200,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               gap: 4,
               padding: '4px 10px',
               background: 'var(--brand-pill-bg)',
+              border: '1px solid var(--brand-pill-border)',
               color: 'var(--brand-pill-text)',
               fontSize: 12,
               fontWeight: 600,
@@ -149,7 +212,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         )}
 
         {/* User Avatar Dropdown */}
-        <div style={{ position: 'relative' }}>
+        <div ref={menuRef} style={{ position: 'relative' }}>
           <button
             type="button"
             onClick={() => setMenuOpen((o) => !o)}
@@ -157,9 +220,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 5,
+              gap: 6,
               padding: '4px 10px',
-              background: 'var(--bg-surface)',
+              background: 'var(--bg-elevated)',
               border: '1px solid var(--border-hairline)',
               fontSize: 12,
             }}
@@ -169,29 +232,31 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 width: 18,
                 height: 18,
                 borderRadius: 9999,
-                background: 'var(--brand-pill-bg)',
-                color: 'var(--brand-pill-text)',
+                background: 'var(--bg-hover)',
+                color: 'var(--text-secondary)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 11,
-                fontWeight: 700,
               }}
             >
-              熊
+              <User size={11} />
             </span>
-            <span>{user.maskedPhone}</span>
-            <ChevronDown size={12} />
+            <span style={{ color: 'var(--text-secondary)' }}>{user.maskedPhone}</span>
+            <ChevronDown
+              size={12}
+              className={`chevron-rotate ${menuOpen ? 'is-open' : ''}`}
+              style={{ color: 'var(--text-muted)' }}
+            />
           </button>
 
           {menuOpen && (
             <div
-              className="surface-card"
+              className="surface-card dropdown-menu"
               style={{
                 position: 'absolute',
                 right: 0,
                 top: 36,
-                width: 180,
+                width: 186,
                 padding: 6,
                 zIndex: 40,
                 boxShadow: 'var(--shadow-modal)',
@@ -245,13 +310,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
         {/* Windows Custom Window Controls */}
         {!macOS && (
-          <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4, gap: 2 }}>
             <button
               type="button"
               aria-label="最小化"
               onClick={() => void tauriBridge.windowControl('minimize')}
               className="pill-btn"
-              style={{ width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              style={{ width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}
             >
               <Minus size={13} />
             </button>
@@ -260,7 +325,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               aria-label="最大化"
               onClick={() => void tauriBridge.windowControl('toggleMaximize')}
               className="pill-btn"
-              style={{ width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              style={{ width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}
             >
               <Square size={11} />
             </button>
@@ -268,8 +333,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               type="button"
               aria-label="关闭窗口"
               onClick={() => void tauriBridge.windowControl('close')}
-              className="pill-btn"
-              style={{ width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              className="pill-btn win-close-btn"
+              style={{ width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}
             >
               <X size={13} />
             </button>

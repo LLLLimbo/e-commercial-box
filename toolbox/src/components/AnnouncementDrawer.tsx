@@ -22,17 +22,18 @@ export const AnnouncementDrawer: React.FC<AnnouncementDrawerProps> = ({
 
   return (
     <div
+      className="modal-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.32)',
+        background: 'rgba(0,0,0,0.45)',
         display: 'flex',
         justifyContent: 'flex-end',
         zIndex: 55,
       }}
     >
       <div
-        className="surface-card"
+        className="surface-card drawer-panel"
         style={{
           width: 380,
           height: '100%',
@@ -123,17 +124,18 @@ export const UrgentAnnouncementModal: React.FC<UrgentAnnouncementModalProps> = (
     <div
       role="dialog"
       aria-modal="true"
+      className="modal-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.48)',
+        background: 'rgba(0,0,0,0.55)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 70,
       }}
     >
-      <div className="surface-card" style={{ width: 440, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
+      <div className="surface-card modal-panel" style={{ width: 440, padding: 24, boxShadow: 'var(--shadow-modal)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <AlertTriangle size={18} style={{ color: 'var(--semantic-warning)' }} />
           <h3 style={{ margin: 0, fontSize: 16 }}>{announcement.title}</h3>

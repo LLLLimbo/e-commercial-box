@@ -48,7 +48,7 @@ export const QuotaCenterView: React.FC<QuotaCenterViewProps> = ({ quota, ledger,
       <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>额度中心与兑换码核销</h1>
 
       {/* Asset Overview Card */}
-      <div className="surface-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="surface-card card-enter" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
           <div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 4 }}>
@@ -90,7 +90,7 @@ export const QuotaCenterView: React.FC<QuotaCenterViewProps> = ({ quota, ledger,
       </div>
 
       {/* Pure Redemption Code Box (ZERO purchase/payment links) */}
-      <div className="surface-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="surface-card card-enter" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, animationDelay: '50ms' }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>兑换码核销</div>
         <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <input
@@ -98,13 +98,12 @@ export const QuotaCenterView: React.FC<QuotaCenterViewProps> = ({ quota, ledger,
             value={code}
             onChange={(e) => setCode(formatRedemptionCode(e.target.value))}
             placeholder="粘贴或输入 16 位兑换码（XXXX-XXXX-XXXX-XXXX）"
-            className="tabular-nums"
+            className="studio-input tabular-nums"
             style={{
               flex: 1,
-              padding: '10px 14px',
+              width: 'auto',
+              padding: '10px 16px',
               borderRadius: 9999,
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-elevated)',
               fontSize: 14,
               letterSpacing: '0.06em',
               fontWeight: 600,
@@ -141,7 +140,7 @@ export const QuotaCenterView: React.FC<QuotaCenterViewProps> = ({ quota, ledger,
       </div>
 
       {/* Quota Ledger Table */}
-      <div className="surface-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="surface-card card-enter" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, animationDelay: '100ms' }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>额度流水明细</div>
         {ledger.length === 0 ? (
           <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>

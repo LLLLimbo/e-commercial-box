@@ -29,8 +29,8 @@ export const ToolRail: React.FC<ToolRailProps> = ({
     <aside
       aria-label="一级工具栏"
       style={{
-        width: 64,
-        minWidth: 64,
+        width: 62,
+        minWidth: 62,
         background: 'var(--bg-window)',
         borderRight: '1px solid var(--border-hairline)',
         display: 'flex',
@@ -50,9 +50,9 @@ export const ToolRail: React.FC<ToolRailProps> = ({
               {idx === 1 && (
                 <div
                   style={{
-                    width: 32,
+                    width: 28,
                     borderTop: '1px dashed var(--border-subtle)',
-                    margin: '4px 0',
+                    margin: '2px 0',
                   }}
                 />
               )}
@@ -61,32 +61,20 @@ export const ToolRail: React.FC<ToolRailProps> = ({
                 disabled={disabled}
                 onClick={() => !disabled && onSelectTool(mod.id)}
                 title={disabled ? `${mod.name}（敬请期待）` : mod.name}
+                className={`rail-item ${isActive ? 'is-active' : ''}`}
                 style={{
-                  width: 52,
-                  padding: '8px 4px',
-                  borderRadius: 14,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 3,
-                  background: isActive ? 'var(--brand-pill-bg)' : 'transparent',
                   color: isActive
                     ? 'var(--brand-pill-text)'
                     : disabled
                       ? 'var(--text-muted)'
                       : 'var(--text-secondary)',
-                  opacity: disabled ? 0.55 : 1,
+                  opacity: disabled ? 0.52 : 1,
                 }}
               >
                 {renderToolIcon(mod.icon)}
-                <span style={{ fontSize: 10.5, fontWeight: isActive ? 600 : 500, lineHeight: '13px' }}>
+                <span style={{ fontSize: 10.5, fontWeight: isActive ? 600 : 500, lineHeight: '13px', textAlign: 'center' }}>
                   {mod.shortName}
                 </span>
-                {disabled && (
-                  <span style={{ fontSize: 9, color: 'var(--text-muted)', lineHeight: '11px' }}>
-                    敬请期待
-                  </span>
-                )}
               </button>
             </React.Fragment>
           );
@@ -107,20 +95,10 @@ export const ToolRail: React.FC<ToolRailProps> = ({
               type="button"
               onClick={() => onSelectGlobalRoute(item.route)}
               title={item.label}
-              style={{
-                width: 52,
-                padding: '8px 4px',
-                borderRadius: 14,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 3,
-                background: isActive ? 'var(--brand-pill-bg)' : 'transparent',
-                color: isActive ? 'var(--brand-pill-text)' : 'var(--text-secondary)',
-              }}
+              className={`rail-item ${isActive ? 'is-active' : ''}`}
             >
               {item.icon}
-              <span style={{ fontSize: 10.5, fontWeight: isActive ? 600 : 500 }}>{item.label}</span>
+              <span style={{ fontSize: 10.5, fontWeight: isActive ? 600 : 500, lineHeight: '13px' }}>{item.label}</span>
             </button>
           );
         })}
