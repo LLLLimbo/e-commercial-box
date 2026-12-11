@@ -51,7 +51,7 @@ func (h *OpsHandler) listSupportGroups(c *gin.Context) {
 }
 
 func (h *OpsHandler) checkUpdate(c *gin.Context) {
-	platform := domain.ReleasePlatform(c.Param("platform"))
+	platform := domain.NormalizeReleasePlatform(c.Param("platform"))
 	currentVersion := c.Param("currentVersion")
 	upd, hasUpdate, err := h.svc.CheckUpdate(c.Request.Context(), platform, currentVersion)
 	if err != nil {

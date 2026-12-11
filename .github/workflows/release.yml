@@ -211,6 +211,7 @@ jobs:
         working-directory: toolbox
         shell: bash
         env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://ecommercialbox.xzg.info' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}

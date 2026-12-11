@@ -6,6 +6,20 @@ import (
 	"strings"
 )
 
+// NormalizeReleasePlatform maps client/Tauri platform identifiers (such as darwin-aarch64)
+// onto the canonical backend ReleasePlatform values.
+func NormalizeReleasePlatform(p string) ReleasePlatform {
+	clean := strings.ToLower(strings.TrimSpace(p))
+	switch clean {
+	case "darwin-aarch64":
+		return ReleasePlatformMacOSArm64
+	case "darwin-x86_64":
+		return ReleasePlatformMacOSX64
+	default:
+		return ReleasePlatform(clean)
+	}
+}
+
 // IsValidReleasePlatform reports whether p is one of the supported desktop platforms.
 func IsValidReleasePlatform(p string) bool {
 	switch ReleasePlatform(p) {

@@ -34,9 +34,37 @@ export function resetLiveBackendDetection(): void {
   liveModePromise = null;
 }
 
+export const DEFAULT_API_BASE_URL = 'https://ecommercialbox.xzg.info';
+
+export type TransportEnv = Record<string, string | boolean | undefined>;
+
+function readImportMetaEnv(): TransportEnv | undefined {
+  return (import.meta as unknown as { env?: TransportEnv }).env;
+}
+
+export function resolveApiBaseUrl(env: TransportEnv | undefined = readImportMetaEnv()): string {
+  const raw = env?.VITE_API_BASE_URL;
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    return raw.trim().replace(/\/+$/, '');
+  }
+  if (env?.PROD === true || env?.MODE === 'production') {
+    return DEFAULT_API_BASE_URL;
+  }
+  return '';
+}
+
+export function isLiveBackendConfigured(env: TransportEnv | undefined = readImportMetaEnv()): boolean {
+  if (env?.VITE_USE_MOCK === 'true' || env?.MODE === 'test') return false;
+  return Boolean(
+    (typeof env?.VITE_API_BASE_URL === 'string' && env.VITE_API_BASE_URL.trim() !== '') ||
+      env?.VITE_USE_LIVE_API === 'true' ||
+      env?.PROD === true ||
+      env?.MODE === 'production',
+  );
+}
+
 export function getApiBaseUrl(): string {
-  const envBase = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL;
-  return envBase ? envBase.replace(/\/+$/, '') : '';
+  return resolveApiBaseUrl();
 }
 
 export function generateIdempotencyKey(): string {
@@ -47,9 +75,9 @@ export function generateIdempotencyKey(): string {
 }
 
 export async function isLiveBackendEnabled(): Promise<boolean> {
-  const env = (import.meta as unknown as { env?: Record<string, string> }).env;
+  const env = readImportMetaEnv();
   if (env?.VITE_USE_MOCK === 'true' || env?.MODE === 'test') return false;
-  if (env?.VITE_API_BASE_URL || env?.VITE_USE_LIVE_API === 'true') return true;
+  if (isLiveBackendConfigured(env)) return true;
   if (typeof window === 'undefined' || typeof fetch !== 'function') return false;
 
   if (!liveModePromise) {

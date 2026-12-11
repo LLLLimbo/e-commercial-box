@@ -76,6 +76,30 @@ func TestCompareSemVer(t *testing.T) {
 	}
 }
 
+func TestNormalizeReleasePlatform(t *testing.T) {
+	cases := []struct {
+		in    string
+		want  ReleasePlatform
+		valid bool
+	}{
+		{"windows-x86_64", ReleasePlatformWindowsX64, true},
+		{"macos-aarch64", ReleasePlatformMacOSArm64, true},
+		{"macos-x86_64", ReleasePlatformMacOSX64, true},
+		{"darwin-aarch64", ReleasePlatformMacOSArm64, true},
+		{"DARWIN-X86_64", ReleasePlatformMacOSX64, true},
+		{" linux-x86_64 ", ReleasePlatform("linux-x86_64"), false},
+	}
+	for _, tc := range cases {
+		got := NormalizeReleasePlatform(tc.in)
+		if got != tc.want {
+			t.Fatalf("NormalizeReleasePlatform(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+		if IsValidReleasePlatform(string(got)) != tc.valid {
+			t.Fatalf("IsValidReleasePlatform(%q) = %v, want %v", got, IsValidReleasePlatform(string(got)), tc.valid)
+		}
+	}
+}
+
 func TestProjectAndAssetHelpers(t *testing.T) {
 	now := time.Now().UTC()
 	p := Project{ExpiresAt: now.Add(-time.Second)}

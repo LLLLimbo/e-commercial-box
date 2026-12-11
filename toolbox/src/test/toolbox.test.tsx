@@ -8,6 +8,11 @@ import { findForbiddenTechnicalLeak } from '@/utils/validation';
 import { createInitialSandboxState, sandboxAnalyzeProject } from '@/services/mockSandbox';
 import { buildExportTargetPath, tauriBridge } from '@/services/tauriBridge';
 import {
+  DEFAULT_API_BASE_URL,
+  isLiveBackendConfigured,
+  resolveApiBaseUrl,
+} from '@/services/httpTransport';
+import {
   applyBackendRefineResult,
   applyBackendRunDTO,
   applyBackendRunEvent,
@@ -865,5 +870,29 @@ describe('UI Upgrade Interactions & Filtering', () => {
     fireEvent.change(searchInput, { target: { value: '保温杯' } });
     expect(screen.getByText('不锈钢保温杯 500ml')).toBeInTheDocument();
     expect(screen.queryByText('桌面静音加湿器 320ml')).not.toBeInTheDocument();
+  });
+});
+
+describe('API Base URL & Live Mode Resolution', () => {
+  it('defaults production builds to https://ecommercialbox.xzg.info when VITE_API_BASE_URL is unset', () => {
+    expect(DEFAULT_API_BASE_URL).toBe('https://ecommercialbox.xzg.info');
+    expect(resolveApiBaseUrl({ PROD: true, MODE: 'production' })).toBe('https://ecommercialbox.xzg.info');
+    expect(resolveApiBaseUrl({ MODE: 'production' })).toBe('https://ecommercialbox.xzg.info');
+  });
+
+  it('prefers explicit VITE_API_BASE_URL and strips trailing slashes', () => {
+    expect(
+      resolveApiBaseUrl({ PROD: true, MODE: 'production', VITE_API_BASE_URL: 'https://custom.example.com///' }),
+    ).toBe('https://custom.example.com');
+  });
+
+  it('preserves relative proxy path in local development when VITE_API_BASE_URL is unset', () => {
+    expect(resolveApiBaseUrl({ PROD: false, MODE: 'development' })).toBe('');
+  });
+
+  it('enables live backend in production unless test or mock override is active', () => {
+    expect(isLiveBackendConfigured({ PROD: true, MODE: 'production' })).toBe(true);
+    expect(isLiveBackendConfigured({ PROD: true, MODE: 'production', VITE_USE_MOCK: 'true' })).toBe(false);
+    expect(isLiveBackendConfigured({ PROD: false, MODE: 'test' })).toBe(false);
   });
 });

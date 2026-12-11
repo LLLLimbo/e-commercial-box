@@ -65,6 +65,7 @@ func (s *Service) MinRequiredVersion(ctx context.Context, platform domain.Releas
 
 // CheckUpdate returns Tauri v2 updater JSON when a newer published version exists for platform.
 func (s *Service) CheckUpdate(ctx context.Context, platform domain.ReleasePlatform, currentVersion string) (*TauriUpdateResponse, bool, error) {
+	platform = domain.NormalizeReleasePlatform(string(platform))
 	if !domain.IsValidReleasePlatform(string(platform)) {
 		return nil, false, domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "invalid platform")
 	}

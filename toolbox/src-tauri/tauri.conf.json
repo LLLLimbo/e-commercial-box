@@ -66,7 +66,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwMDAwMDAwMDAwMDAwMDEKUldRQUFBQUFBQUFBQUFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUI=",
       "endpoints": [
-        "https://releases.xiongzhanggui.example.com/ozon-toolbox/{{target}}-{{arch}}/latest.json"
+        "https://ecommercialbox.xzg.info/api/v1/app/update/{{target}}-{{arch}}/{{current_version}}"
       ],
       "windows": {
         "installMode": "passive"

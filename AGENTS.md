@@ -15,7 +15,7 @@
 - User: `limbo`
 - Workspace: `/home/limbo/panjue/e-commercial-box`
 - Auth: Prefer SSH key authentication; local fallback credentials are kept in git-ignored `.dev-server.local` (never commit plaintext passwords to `AGENTS.md` or Git).
-- Live E2E Env: Real external service credentials (AI upstream, Aliyun SMS, Aliyun OSS) are stored locally in git-ignored `.env.local` (never commit secrets to Git).
+- Live E2E Env: Real external service credentials (AI upstream, Aliyun SMS, self-hosted RustFS S3) are stored locally in git-ignored `.env.local` (never commit secrets to Git).
 
 ## CI
 
@@ -31,6 +31,7 @@ Windows & MacOS
 - Language: Rust
 - Framework: Tauri v2.2.0
 - Database: sqlite
+- Production API Domain: `https://ecommercialbox.xzg.info`
 
 ## Server Architect
 
@@ -38,7 +39,7 @@ Windows & MacOS
 - Web Framework: Gin v1.12.0
 - Frontend Framework: React Ant Design Pro 6.0.3
 - Database: postgres 17
-- Object Storage: Aliyun OSS (default), S3-compatible (RustFS / MinIO / S3),RustFS can be used in develop and test.
+- Object Storage: Self-hosted RustFS (`https://oss.xzg.info`, S3-compatible, Path-Style), Aliyun OSS also supported.
 
 ## UI Style
 
