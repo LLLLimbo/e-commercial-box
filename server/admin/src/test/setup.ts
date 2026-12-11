@@ -56,6 +56,15 @@ if (typeof window !== 'undefined') {
 
   window.scrollTo = vi.fn();
 
+  // Bypass slow JSDOM CSS-in-JS selector matching and pseudoElt "Not implemented" throws.
+  const fallbackStyle = document.createElement('div').style;
+  Object.defineProperty(window, 'getComputedStyle', {
+    configurable: true,
+    writable: true,
+    value: (elt: Element | null) =>
+      elt && 'style' in elt ? (elt as HTMLElement).style : fallbackStyle,
+  });
+
   if (!window.ResizeObserver) {
     window.ResizeObserver = class ResizeObserver {
       observe() {}
