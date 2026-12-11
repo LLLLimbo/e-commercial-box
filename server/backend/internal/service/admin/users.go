@@ -12,11 +12,12 @@ import (
 
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/service/billing"
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
 // ListUsers queries users with optional phone substring and status filters.
 func (s *Service) ListUsers(ctx context.Context, phone, status string, page, pageSize int) (UserListPage, error) {
-	page, pageSize, offset := normalizePaging(page, pageSize)
+	page, pageSize, offset := pg.NormalizePaging(page, pageSize, 200)
 	where, args := buildUserFilter(phone, status)
 
 	var total int64
@@ -26,7 +27,7 @@ func (s *Service) ListUsers(ctx context.Context, phone, status string, page, pag
 
 	limitPos := len(args) + 1
 	query := `SELECT id::text, phone, available_quota, frozen_quota, total_generated, status, created_at, updated_at
-		FROM users` + where + ` ORDER BY created_at DESC LIMIT $` + itoa(limitPos) + ` OFFSET $` + itoa(limitPos+1)
+		FROM users` + where + ` ORDER BY created_at DESC LIMIT $` + strconv.Itoa(limitPos) + ` OFFSET $` + strconv.Itoa(limitPos+1)
 	args = append(args, pageSize, offset)
 
 	rows, err := s.db.Pool().Query(ctx, query, args...)
@@ -139,28 +140,14 @@ func buildUserFilter(phone, status string) (string, []any) {
 	var args []any
 	if p := strings.TrimSpace(phone); p != "" {
 		args = append(args, "%"+p+"%")
-		clauses = append(clauses, "phone LIKE $"+itoa(len(args)))
+		clauses = append(clauses, "phone LIKE $"+strconv.Itoa(len(args)))
 	}
 	if st := strings.TrimSpace(status); st != "" {
 		args = append(args, st)
-		clauses = append(clauses, "status = $"+itoa(len(args)))
+		clauses = append(clauses, "status = $"+strconv.Itoa(len(args)))
 	}
 	if len(clauses) == 0 {
 		return "", nil
 	}
 	return " WHERE " + strings.Join(clauses, " AND "), args
-}
-
-func normalizePaging(page, pageSize int) (int, int, int) {
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 || pageSize > 200 {
-		pageSize = 20
-	}
-	return page, pageSize, (page - 1) * pageSize
-}
-
-func itoa(n int) string {
-	return strconv.Itoa(n)
 }

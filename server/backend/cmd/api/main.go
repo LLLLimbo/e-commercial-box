@@ -45,28 +45,6 @@ type appServices struct {
 	Ozon               *ozon.Service
 }
 
-type ozonLedgerBridge struct {
-	billing *billing.Service
-	adapter *billing.OzonLedgerAdapter
-}
-
-func (b ozonLedgerBridge) GetAvailableQuota(ctx context.Context, userID string) (int64, error) {
-	sum, err := b.billing.GetQuotaSummary(ctx, userID)
-	return sum.AvailableQuota, err
-}
-
-func (b ozonLedgerBridge) Reserve(ctx context.Context, userID, runID string, amount int64, key string) error {
-	return b.adapter.Reserve(ctx, userID, runID, amount, key)
-}
-
-func (b ozonLedgerBridge) CommitAfterS3(ctx context.Context, userID, runID, assetID string, key string) error {
-	return b.adapter.CommitAfterS3(ctx, userID, runID, assetID, key)
-}
-
-func (b ozonLedgerBridge) Release(ctx context.Context, userID, runID string, amount int64, key, desc string) error {
-	return b.adapter.Release(ctx, userID, runID, amount, key, desc)
-}
-
 func main() {
 	if err := run(); err != nil {
 		log.Fatalf("server exited with error: %v", err)
@@ -137,8 +115,8 @@ func initServices(ctx context.Context, cfg config.Config, db *pg.DB, s3Store *st
 	}
 
 	gw := router.NewGateway(router.NewPGStore(db.Pool()), cfg.Crypto.AESGCMKey, router.DefaultCircuitConfig(), nil, nil)
-	ledger := ozonLedgerBridge{billing: billingSvc, adapter: billingSvc.OzonAdapter()}
-	ozonSvc := ozon.NewService(db, s3Store, gw, ledger, nil).WithQueueConfig(ozon.QueueConfig{
+	adminSvc.WithProviderMetrics(routerMetricsAdapter{gw: gw})
+	ozonSvc := ozon.NewService(db, s3Store, gw, billingSvc.OzonAdapter(), nil).WithQueueConfig(ozon.QueueConfig{
 		Workers:              cfg.Queue.Workers,
 		PollInterval:         cfg.Queue.PollInterval,
 		MaxActiveRunsPerUser: cfg.Queue.MaxActiveRunsPerUser,

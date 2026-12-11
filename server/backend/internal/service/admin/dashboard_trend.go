@@ -34,8 +34,9 @@ func (s *Service) queryTrend7d(ctx context.Context, todayStart time.Time) ([]Tre
 		return nil, err
 	}
 	if err := s.fillCountTrend(ctx, `
-		SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD'), count(*)
-		FROM provider_call_logs WHERE success = false AND created_at >= $1 GROUP BY 1
+		SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD'),
+		       COALESCE(SUM(GREATEST(reserved_quota - deducted_quota, 0)), 0)
+		FROM generation_runs WHERE status IN ('FAILED', 'PARTIAL') AND created_at >= $1 GROUP BY 1
 	`, start, func(idx int, v int64) { points[idx].FailedImages = v }, indexByDate); err != nil {
 		return nil, err
 	}

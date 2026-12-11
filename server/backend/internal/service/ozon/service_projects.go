@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
 const (
@@ -45,23 +46,19 @@ func (s *Service) CreateProject(ctx context.Context, userID string, in CreatePro
 
 // ListProjects returns paginated non-deleted projects with 7-day status and cover asset.
 func (s *Service) ListProjects(ctx context.Context, userID string, page, pageSize int) ([]ProjectListItem, int, error) {
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
-	}
-	rows, total, err := s.repo.ListProjects(ctx, userID, pageSize, (page-1)*pageSize)
+	page, pageSize, offset := pg.NormalizePaging(page, pageSize, 100)
+	rows, total, err := s.repo.ListProjects(ctx, userID, pageSize, offset)
 	if err != nil {
 		return nil, 0, err
 	}
 	now := s.nowFn().UTC()
 	out := make([]ProjectListItem, 0, len(rows))
 	for _, p := range rows {
+		sections, _ := s.repo.ListProjectSections(ctx, p.ID)
 		assets, _ := s.repo.ListProjectAssets(ctx, p.ID)
 		out = append(out, ProjectListItem{
 			ID: p.ID, Name: p.Name, HeroCount: p.HeroCount, DetailCount: p.DetailCount,
-			AdvancedMode: p.AdvancedMode, CoverAssetID: pickCoverAssetID(assets),
+			AdvancedMode: p.AdvancedMode, CoverAssetID: pickCoverAssetID(sections, assets),
 			IsReadonly: !now.Before(p.ExpiresAt), RemainingDays: calcRemainingDays(now, p.ExpiresAt),
 			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 		})

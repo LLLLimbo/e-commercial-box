@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -16,12 +17,12 @@ func (s *Service) CreateAnnouncement(ctx context.Context, req CreateAnnouncement
 	a := Announcement{
 		Title:       strings.TrimSpace(req.Title),
 		BodyMD:      strings.TrimSpace(req.BodyMD),
-		Level:       defaultVal(req.Level, "info"),
-		DisplayMode: defaultVal(req.DisplayMode, "banner"),
+		Level:       cmp.Or(strings.TrimSpace(req.Level), "info"),
+		DisplayMode: cmp.Or(strings.TrimSpace(req.DisplayMode), "banner"),
 		IsPinned:    req.IsPinned,
 		StartsAt:    req.StartsAt.UTC(),
 		EndsAt:      req.EndsAt.UTC(),
-		Status:      defaultVal(req.Status, "published"),
+		Status:      cmp.Or(strings.TrimSpace(req.Status), "published"),
 	}
 	if err := validateAnnouncement(a); err != nil {
 		return Announcement{}, err
@@ -126,11 +127,4 @@ func (s *Service) GetAnnouncement(ctx context.Context, id string) (Announcement,
 		return Announcement{}, domain.NewError(domain.CodeNotFound, http.StatusNotFound, "announcement not found")
 	}
 	return a, err
-}
-
-func defaultVal(v, fallback string) string {
-	if strings.TrimSpace(v) != "" {
-		return strings.TrimSpace(v)
-	}
-	return fallback
 }

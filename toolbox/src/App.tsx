@@ -330,6 +330,24 @@ export const App: React.FC = () => {
     void tauriBridge.setLocalSetting('theme', next);
   };
 
+  const handleLogout = () => {
+    void apiClient.logout();
+    setUser(null);
+  };
+
+  const handleRedeem = async (code: string) => {
+    const res = await apiClient.redeemCode(code);
+    setQuota(res.quota);
+    setLedger(res.ledger);
+    return res.result;
+  };
+
+  const handleMarkAnnouncementRead = (id: string) => {
+    if (!user) return;
+    void tauriBridge.announcementMarkRead(user.id, id);
+    setReadAnnouncementIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+
   if (!user) {
     return <AuthView onAuthenticated={(u) => setUser(u)} />;
   }
@@ -436,10 +454,7 @@ export const App: React.FC = () => {
         onOpenRedeem={() => setRedeemOpen(true)}
         onNavigate={(r) => setActiveRoute(r)}
         onOpenUpdateModal={() => setUpdateModalOpen(true)}
-        onLogout={() => {
-          void apiClient.logout();
-          setUser(null);
-        }}
+        onLogout={handleLogout}
       />
 
       {/* Top Announcement Banner */}
@@ -469,8 +484,7 @@ export const App: React.FC = () => {
               aria-label="关闭公告横幅"
               onClick={() => {
                 setDismissedBannerId(topBanner.id);
-                void tauriBridge.announcementMarkRead(user.id, topBanner.id);
-                setReadAnnouncementIds((prev) => [...prev, topBanner.id]);
+                handleMarkAnnouncementRead(topBanner.id);
               }}
             >
               <X size={14} />
@@ -624,12 +638,7 @@ export const App: React.FC = () => {
             <QuotaCenterView
               quota={quota}
               ledger={ledger}
-              onRedeem={async (code) => {
-                const res = await apiClient.redeemCode(code);
-                setQuota(res.quota);
-                setLedger(res.ledger);
-                return res.result;
-              }}
+              onRedeem={handleRedeem}
             />
           )}
 
@@ -643,10 +652,7 @@ export const App: React.FC = () => {
                 setUpdateInfo(info);
                 if (info.available) setUpdateModalOpen(true);
               }}
-              onLogout={() => {
-                void apiClient.logout();
-                setUser(null);
-              }}
+              onLogout={handleLogout}
             />
           )}
         </div>
@@ -668,12 +674,7 @@ export const App: React.FC = () => {
       <RedeemModal
         open={redeemOpen}
         onClose={() => setRedeemOpen(false)}
-        onRedeem={async (code) => {
-          const res = await apiClient.redeemCode(code);
-          setQuota(res.quota);
-          setLedger(res.ledger);
-          return res.result;
-        }}
+        onRedeem={handleRedeem}
       />
 
       <AnnouncementDrawer
@@ -681,18 +682,12 @@ export const App: React.FC = () => {
         announcements={announcements}
         readIds={readAnnouncementIds}
         onClose={() => setDrawerOpen(false)}
-        onMarkRead={(id) => {
-          void tauriBridge.announcementMarkRead(user.id, id);
-          setReadAnnouncementIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-        }}
+        onMarkRead={handleMarkAnnouncementRead}
       />
 
       <UrgentAnnouncementModal
         announcement={urgentModal}
-        onAcknowledge={(id) => {
-          void tauriBridge.announcementMarkRead(user.id, id);
-          setReadAnnouncementIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-        }}
+        onAcknowledge={handleMarkAnnouncementRead}
       />
 
       <UpdateOverlay

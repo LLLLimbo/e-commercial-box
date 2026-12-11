@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/secretbox"
 )
 
 type storedProvider struct {
@@ -35,8 +36,9 @@ func (s *Service) UpdateProvider(ctx context.Context, adminID, id string, req Up
 			SET name = $1, pool_type = $2, protocol = $3, base_url = $4, api_key_encrypted = $5, model_id = $6,
 			    extra_config = $7::jsonb, priority = $8, weight = $9, max_concurrency = $10, enabled = $11, updated_at = $12
 			WHERE id = $13
-			RETURNING id::text, name, pool_type, protocol, base_url, api_key_encrypted, model_id, extra_config::text, priority, weight, max_concurrency, enabled, circuit_state, circuit_open_until, created_at, updated_at
-		`, cur.name, cur.pool, cur.proto, cur.baseURL, cur.encKey, cur.modelID, cur.extraRaw, cur.priority, cur.weight, cur.maxConc, cur.enabled, now, id)
+			RETURNING `+selectAdminProviderCols,
+			cur.name, cur.pool, cur.proto, cur.baseURL, cur.encKey, cur.modelID, cur.extraRaw, cur.priority, cur.weight, cur.maxConc, cur.enabled, now, id,
+		)
 		item, err = s.scanProviderRow(row)
 		if err != nil {
 			return err
@@ -93,7 +95,7 @@ func (s *Service) applyProviderPatch(cur *storedProvider, req UpdateProviderRequ
 		cur.extraRaw = string(b)
 	}
 	if req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "" {
-		enc, err := EncryptAPIKey(s.aesKey, strings.TrimSpace(*req.APIKey))
+		enc, err := secretbox.Encrypt(s.aesKey, strings.TrimSpace(*req.APIKey))
 		if err != nil {
 			return err
 		}

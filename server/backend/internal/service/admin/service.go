@@ -32,6 +32,7 @@ type adminTokenPayload struct {
 type Service struct {
 	db          *pg.DB
 	billing     *billing.Service
+	metrics     ProviderRuntimeMetrics
 	adminSecret []byte
 	aesKey      []byte
 	tokenTTL    time.Duration
@@ -57,6 +58,12 @@ func NewService(db *pg.DB, billingSvc *billing.Service, authCfg config.AuthConfi
 		tokenTTL:    defaultAdminTokenTTL,
 		nowFn:       func() time.Time { return time.Now().UTC() },
 	}, nil
+}
+
+// WithProviderMetrics attaches runtime router circuit & health metrics to the admin service.
+func (s *Service) WithProviderMetrics(m ProviderRuntimeMetrics) *Service {
+	s.metrics = m
+	return s
 }
 
 // SetClock overrides the internal clock for deterministic testing.

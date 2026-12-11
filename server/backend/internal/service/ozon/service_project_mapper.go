@@ -2,9 +2,15 @@ package ozon
 
 import "e-commercial-box/server/backend/internal/domain"
 
-func pickCoverAssetID(assets []AssetRow) *string {
+func pickCoverAssetID(sections []SectionRow, assets []AssetRow) *string {
+	for _, sec := range sections {
+		if sec.CurrentAssetID != nil {
+			id := *sec.CurrentAssetID
+			return &id
+		}
+	}
 	for _, a := range assets {
-		if a.Kind == string(domain.AssetKindGenerated) && a.IsActive {
+		if a.Kind == string(domain.AssetKindGenerated) {
 			id := a.ID
 			return &id
 		}
@@ -24,10 +30,17 @@ func pickCoverAssetID(assets []AssetRow) *string {
 
 func (s *Service) toProjectDetail(p ProjectRow, sections []SectionRow, assets []AssetRow) ProjectDetail {
 	now := s.nowFn().UTC()
+	activeAssetIDs := make(map[string]bool, len(sections))
+	for _, sec := range sections {
+		if sec.CurrentAssetID != nil {
+			activeAssetIDs[*sec.CurrentAssetID] = true
+		}
+	}
 	bySec := make(map[string][]AssetDTO)
 	assetDTOs := make([]AssetDTO, 0, len(assets))
 	for _, a := range assets {
-		dto := toAssetDTO(a)
+		isActive := a.Kind != string(domain.AssetKindGenerated) || activeAssetIDs[a.ID]
+		dto := toAssetDTO(a, isActive)
 		assetDTOs = append(assetDTOs, dto)
 		if a.SectionID != nil && a.Kind == string(domain.AssetKindGenerated) {
 			bySec[*a.SectionID] = append(bySec[*a.SectionID], dto)
@@ -53,10 +66,10 @@ func (s *Service) toProjectDetail(p ProjectRow, sections []SectionRow, assets []
 	}
 }
 
-func toAssetDTO(a AssetRow) AssetDTO {
+func toAssetDTO(a AssetRow, isActive bool) AssetDTO {
 	return AssetDTO{
 		ID: a.ID, ProjectID: a.ProjectID, SectionID: a.SectionID, RunID: a.RunID,
-		Kind: a.Kind, SortOrder: a.SortOrder, VersionNumber: a.VersionNumber, IsActive: a.IsActive,
+		Kind: a.Kind, SortOrder: a.SortOrder, VersionNumber: a.VersionNumber, IsActive: isActive,
 		FileName: a.FileName, MimeType: a.MimeType, FileSize: a.FileSize,
 		Width: a.Width, Height: a.Height, RatioValid: a.RatioValid,
 		PublicMeta: a.PublicMeta, ExpiresAt: a.ExpiresAt, CreatedAt: a.CreatedAt,

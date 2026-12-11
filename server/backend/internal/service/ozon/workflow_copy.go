@@ -46,6 +46,9 @@ func (s *Service) applyConfirmedCopy(ctx context.Context, run *RunRow, pages []C
 	if err != nil || proj == nil {
 		return domain.NewError(domain.CodeNotFound, http.StatusNotFound, "project not found")
 	}
+	if err := s.hydrateRunRules(ctx, run, proj.OzonProduct.Composition != nil); err != nil {
+		return err
+	}
 	prodRules := resolveConfirmedProdRules(run)
 
 	for _, pg := range pages {
@@ -88,9 +91,9 @@ func (s *Service) saveOneConfirmedSection(
 	}
 	internal, _ := s.repo.GetInternalPrompt(ctx, sec.ID)
 	sbPrompt := buildConfirmedStoryboardPrompt(sec, internal, pg.UserOverrideNote)
-	dispatched, refView, recompMeta := assembleConfirmedPrompt(run, proj, sec, internal, sbPrompt, pg.EditableCopy, prodRules, isTextless)
+	dispatched, refView := assembleConfirmedPrompt(run, proj, sec, internal, sbPrompt, pg.EditableCopy, prodRules, isTextless)
 	return s.repo.UpsertInternalPrompt(ctx, InternalPromptRow{
 		SectionID: sec.ID, RunID: run.ID, StoryboardPrompt: sbPrompt, DispatchedPrompt: dispatched,
-		ReferenceView: refView, RecompositionMeta: recompMeta,
+		ReferenceView: refView,
 	})
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -128,21 +127,4 @@ func insertLedgerEntry(ctx context.Context, tx pgx.Tx, now time.Time, m quotaMut
 		&entry.BalanceAfter, &entry.FrozenAfter, &entry.RefType, &entry.RefID, &entry.Description, &entry.CreatedAt,
 	)
 	return entry, err
-}
-
-func defaultString(val, fallback string) string {
-	if strings.TrimSpace(val) != "" {
-		return strings.TrimSpace(val)
-	}
-	return fallback
-}
-
-func normalizePaging(page, pageSize int) (int, int, int) {
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 || pageSize > 200 {
-		pageSize = 20
-	}
-	return page, pageSize, (page - 1) * pageSize
 }

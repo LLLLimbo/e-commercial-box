@@ -2,10 +2,16 @@ package router
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
 	"e-commercial-box/server/backend/internal/domain"
+)
+
+const (
+	metricsRetentionWindow = 24 * time.Hour
+	maxSamplesPerProvider  = 2000
 )
 
 // CircuitConfig configures the sliding-window circuit breaker thresholds.
@@ -24,64 +30,72 @@ func DefaultCircuitConfig() CircuitConfig {
 	}
 }
 
+type circuitEntry struct {
+	state     domain.CircuitState
+	openUntil *time.Time
+}
+
+type callSample struct {
+	at        time.Time
+	success   bool
+	latencyMs int
+}
+
 type circuitCoordinator struct {
-	store Store
 	cfg   CircuitConfig
 	nowFn func() time.Time
 
 	mu               sync.Mutex
 	halfOpenInFlight map[string]bool
 	activeConns      map[string]int
+	states           map[string]circuitEntry
+	samples          map[string][]callSample
 }
 
-func newCircuitCoordinator(store Store, cfg CircuitConfig, nowFn func() time.Time) *circuitCoordinator {
+func newCircuitCoordinator(_ Store, cfg CircuitConfig, nowFn func() time.Time) *circuitCoordinator {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 	return &circuitCoordinator{
-		store:            store,
 		cfg:              cfg,
 		nowFn:            nowFn,
 		halfOpenInFlight: make(map[string]bool),
 		activeConns:      make(map[string]int),
+		states:           make(map[string]circuitEntry),
+		samples:          make(map[string][]callSample),
 	}
 }
 
-func (c *circuitCoordinator) tryAcquire(ctx context.Context, node ProviderNode) (isHalfOpenProbe bool, ok bool) {
+func (c *circuitCoordinator) tryAcquire(_ context.Context, node ProviderNode) (isHalfOpenProbe bool, ok bool) {
 	now := c.nowFn().UTC()
 	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.activeConns[node.ID] >= node.MaxConcurrency {
-		c.mu.Unlock()
 		return false, false
 	}
-
-	switch node.CircuitState {
+	entry := c.states[node.ID]
+	switch entry.state {
 	case domain.CircuitOpen:
-		if node.CircuitOpenUntil != nil && now.Before(*node.CircuitOpenUntil) {
-			c.mu.Unlock()
+		if entry.openUntil != nil && now.Before(*entry.openUntil) {
 			return false, false
 		}
 		if c.halfOpenInFlight[node.ID] {
-			c.mu.Unlock()
 			return false, false
 		}
 		c.halfOpenInFlight[node.ID] = true
 		c.activeConns[node.ID]++
-		c.mu.Unlock()
-		_ = c.store.UpdateCircuitState(ctx, node.ID, domain.CircuitHalfOpen, node.CircuitOpenUntil)
+		c.states[node.ID] = circuitEntry{state: domain.CircuitHalfOpen, openUntil: entry.openUntil}
 		return true, true
 	case domain.CircuitHalfOpen:
 		if c.halfOpenInFlight[node.ID] {
-			c.mu.Unlock()
 			return false, false
 		}
 		c.halfOpenInFlight[node.ID] = true
 		c.activeConns[node.ID]++
-		c.mu.Unlock()
 		return true, true
 	default:
 		c.activeConns[node.ID]++
-		c.mu.Unlock()
 		return false, true
 	}
 }
@@ -97,30 +111,64 @@ func (c *circuitCoordinator) release(providerID string, isHalfOpenProbe bool) {
 	c.mu.Unlock()
 }
 
-func (c *circuitCoordinator) recordOutcome(ctx context.Context, node ProviderNode, isProbe bool, log CallLog) {
+func (c *circuitCoordinator) recordOutcome(_ context.Context, node ProviderNode, isProbe bool, entry CallLog) {
 	now := c.nowFn().UTC()
-	log.CreatedAt = now
-	_ = c.store.InsertCallLog(ctx, log)
+	if !entry.Success {
+		errCode := ""
+		if entry.ErrorCode != nil {
+			errCode = *entry.ErrorCode
+		}
+		httpStatus := 0
+		if entry.HTTPStatus != nil {
+			httpStatus = *entry.HTTPStatus
+		}
+		log.Printf("router provider call failed provider=%s stage=%s http=%d code=%s latency_ms=%d",
+			node.ID, entry.Stage, httpStatus, errCode, entry.LatencyMs)
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.appendSampleLocked(node.ID, callSample{at: now, success: entry.Success, latencyMs: entry.LatencyMs}, now)
 
 	if isProbe {
-		if log.Success {
-			_ = c.store.UpdateCircuitState(ctx, node.ID, domain.CircuitClosed, nil)
+		if entry.Success {
+			c.states[node.ID] = circuitEntry{state: domain.CircuitClosed}
 			return
 		}
 		until := now.Add(c.cfg.OpenDuration)
-		_ = c.store.UpdateCircuitState(ctx, node.ID, domain.CircuitOpen, &until)
+		c.states[node.ID] = circuitEntry{state: domain.CircuitOpen, openUntil: &until}
+		return
+	}
+	if entry.Success {
 		return
 	}
 
-	if log.Success {
-		return
-	}
-	stats, err := c.store.GetWindowStats(ctx, node.ID, now.Add(-c.cfg.WindowDuration))
-	if err != nil {
-		return
-	}
-	if stats.Total >= c.cfg.MinCalls && stats.Failures*2 >= stats.Total {
+	total, failures := c.windowCountsLocked(node.ID, now.Add(-c.cfg.WindowDuration))
+	if total >= c.cfg.MinCalls && failures*2 >= total {
 		until := now.Add(c.cfg.OpenDuration)
-		_ = c.store.UpdateCircuitState(ctx, node.ID, domain.CircuitOpen, &until)
+		c.states[node.ID] = circuitEntry{state: domain.CircuitOpen, openUntil: &until}
 	}
+}
+
+func (c *circuitCoordinator) getState(providerID string) (domain.CircuitState, *time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ent, ok := c.states[providerID]
+	if !ok || ent.state == "" {
+		return domain.CircuitClosed, nil
+	}
+	var cp *time.Time
+	if ent.openUntil != nil {
+		t := *ent.openUntil
+		cp = &t
+	}
+	return ent.state, cp
+}
+
+func (c *circuitCoordinator) reset(providerID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.states[providerID] = circuitEntry{state: domain.CircuitClosed}
+	delete(c.halfOpenInFlight, providerID)
 }

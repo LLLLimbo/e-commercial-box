@@ -11,11 +11,12 @@ import (
 
 // Service implements permanent packages, redemption codes, and the two-phase quota ledger.
 type Service struct {
-	db           *pg.DB
-	redeemSecret []byte
-	ipLimiter    middleware.RateLimiter
-	csvStore     *oneTimeCSVStore
-	nowFn        func() time.Time
+	db            *pg.DB
+	redeemSecret  []byte
+	ipLimiter     middleware.RateLimiter
+	redeemLockout *middleware.FailLockout
+	csvStore      *oneTimeCSVStore
+	nowFn         func() time.Time
 }
 
 // NewService constructs a billing Service with HMAC secret and IP rate limiter.
@@ -30,11 +31,12 @@ func NewService(db *pg.DB, authCfg config.AuthConfig, ipLimiter middleware.RateL
 		ipLimiter = middleware.NewMemoryRateLimiter()
 	}
 	return &Service{
-		db:           db,
-		redeemSecret: []byte(authCfg.RedeemHMACSecret),
-		ipLimiter:    ipLimiter,
-		csvStore:     newOneTimeCSVStore(),
-		nowFn:        func() time.Time { return time.Now().UTC() },
+		db:            db,
+		redeemSecret:  []byte(authCfg.RedeemHMACSecret),
+		ipLimiter:     ipLimiter,
+		redeemLockout: middleware.NewFailLockout(),
+		csvStore:      newOneTimeCSVStore(),
+		nowFn:         func() time.Time { return time.Now().UTC() },
 	}, nil
 }
 

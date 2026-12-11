@@ -51,6 +51,10 @@ func (s *Service) executeClaimedRun(run *RunRow, leaseTok string) {
 	if err != nil || proj == nil {
 		return
 	}
+	if err := s.hydrateRunRules(ctx, run, proj.OzonProduct.Composition != nil); err != nil {
+		s.failRun(ctx, run, "PREPARE", err)
+		return
+	}
 	assets, err := s.repo.ListProjectAssets(ctx, proj.ID)
 	if err != nil {
 		s.failRun(ctx, run, "PREPARE", err)
@@ -71,6 +75,19 @@ func (s *Service) executeClaimedRun(run *RunRow, leaseTok string) {
 		}
 		s.finalizeRunState(ctx, run)
 	}
+}
+
+func (s *Service) hydrateRunRules(ctx context.Context, run *RunRow, hasComposition bool) error {
+	templates, err := s.repo.LoadPromptTemplates(ctx)
+	if err != nil {
+		return err
+	}
+	rules := CompileOzonRules(templates, hasComposition)
+	run.FrozenRules = rules
+	if run.Checkpoint.Ozon != nil {
+		run.Checkpoint.Ozon.Rules = &rules
+	}
+	return nil
 }
 
 func (s *Service) advanceWorkflowStages(ctx context.Context, run *RunRow, proj *ProjectRow, sources map[string]NormalizedImage) bool {

@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/http/middleware"
 )
@@ -21,11 +22,6 @@ const (
 	defaultAccessTokenTTL  = 2 * time.Hour
 	defaultRefreshTokenTTL = 30 * 24 * time.Hour
 )
-
-type jwtHeader struct {
-	Alg string `json:"alg"`
-	Typ string `json:"typ"`
-}
 
 type userTokenPayload struct {
 	Sub       string `json:"sub"`
@@ -114,59 +110,41 @@ func HashRefreshToken(token string) string {
 
 // SignHS256JWT encodes and signs any JSON-serializable claims payload with HS256.
 func SignHS256JWT(secret []byte, claims any) (string, error) {
-	hdrBytes, err := json.Marshal(jwtHeader{Alg: "HS256", Typ: "JWT"})
+	raw, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
 	}
-	payloadBytes, err := json.Marshal(claims)
-	if err != nil {
+	var mc jwt.MapClaims
+	if err := json.Unmarshal(raw, &mc); err != nil {
 		return "", err
 	}
-	signingInput := base64.RawURLEncoding.EncodeToString(hdrBytes) + "." + base64.RawURLEncoding.EncodeToString(payloadBytes)
-	sig := computeHMACSHA256(secret, []byte(signingInput))
-	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, mc).SignedString(secret)
 }
 
 // VerifyHS256JWT validates an HS256 JWT and decodes its claims into out.
 func VerifyHS256JWT(secret []byte, token string, now time.Time, out any) error {
-	parts := strings.Split(strings.TrimSpace(token), ".")
-	if len(parts) != 3 {
-		return errors.New("invalid jwt structure")
+	mc := jwt.MapClaims{}
+	parsed, err := jwt.ParseWithClaims(
+		strings.TrimSpace(token),
+		mc,
+		func(_ *jwt.Token) (any, error) { return secret, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithTimeFunc(func() time.Time { return now }),
+		jwt.WithExpirationRequired(),
+	)
+	if err != nil || !parsed.Valid {
+		if err != nil {
+			return err
+		}
+		return errors.New("invalid token")
 	}
-	hdrBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return errors.New("invalid jwt header encoding")
-	}
-	var hdr jwtHeader
-	if err := json.Unmarshal(hdrBytes, &hdr); err != nil || hdr.Alg != "HS256" {
-		return errors.New("unsupported jwt algorithm")
-	}
-	sigBytes, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil {
-		return errors.New("invalid jwt signature encoding")
-	}
-	expectedSig := computeHMACSHA256(secret, []byte(parts[0]+"."+parts[1]))
-	if !hmac.Equal(sigBytes, expectedSig) {
-		return errors.New("invalid jwt signature")
-	}
-	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return errors.New("invalid jwt payload encoding")
-	}
-	var expCheck struct {
-		Exp int64 `json:"exp"`
-	}
-	if err := json.Unmarshal(payloadBytes, &expCheck); err != nil {
-		return errors.New("invalid jwt claims")
-	}
-	if expCheck.Exp <= now.Unix() {
+	exp, err := mc.GetExpirationTime()
+	if err != nil || exp == nil || exp.Unix() <= now.Unix() {
 		return errors.New("token expired")
 	}
-	return json.Unmarshal(payloadBytes, out)
-}
-
-func computeHMACSHA256(secret, data []byte) []byte {
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write(data)
-	return mac.Sum(nil)
+	raw, err := json.Marshal(mc)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }

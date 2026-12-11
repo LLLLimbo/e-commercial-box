@@ -7,6 +7,7 @@ import (
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/provider"
 	txtprov "e-commercial-box/server/backend/internal/provider/text"
+	"e-commercial-box/server/backend/internal/secretbox"
 )
 
 // ExecuteText routes a structured text/vision call through the llm_vision pool with automatic failover.
@@ -62,7 +63,7 @@ func (g *Gateway) callTextNode(
 ) (provider.TextResponse, error) {
 	defer g.circuit.release(node.ID, isProbe)
 
-	apiKey, err := DecryptAPIKey(g.aesKey, node.APIKeyEncrypted)
+	apiKey, err := secretbox.Decrypt(g.aesKey, node.APIKeyEncrypted)
 	if err != nil {
 		return provider.TextResponse{}, err
 	}

@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -22,7 +23,7 @@ func (s *Service) CreateRelease(ctx context.Context, req CreateReleaseRequest) (
 		OSSObjectKey:       strings.TrimSpace(req.OSSObjectKey),
 		DownloadURL:        strings.TrimSpace(req.DownloadURL),
 		Ed25519Signature:   strings.TrimSpace(req.Ed25519Signature),
-		Status:             defaultVal(req.Status, "published"),
+		Status:             cmp.Or(strings.TrimSpace(req.Status), "published"),
 		PublishedAt:        s.now(),
 	}
 	if err := validateRelease(rel); err != nil {

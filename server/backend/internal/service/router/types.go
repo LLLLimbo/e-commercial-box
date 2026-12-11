@@ -8,13 +8,15 @@ import (
 	"e-commercial-box/server/backend/internal/domain"
 )
 
-// ProviderNode represents a configured upstream provider with parsed extra_config.
+// ProviderNode represents a configured upstream provider with parsed extra_config and runtime circuit state.
 type ProviderNode struct {
 	domain.AIProvider
-	ExtraConfig map[string]any
+	ExtraConfig      map[string]any
+	CircuitState     domain.CircuitState
+	CircuitOpenUntil *time.Time
 }
 
-// CallLog records a single upstream invocation outcome for sliding-window circuit calculation.
+// CallLog records a single upstream invocation outcome for in-memory sliding-window circuit & metrics calculation.
 type CallLog struct {
 	ProviderID     string
 	RunID          *string
@@ -27,19 +29,16 @@ type CallLog struct {
 	CreatedAt      time.Time
 }
 
-// WindowStats holds sliding-window call totals for a provider.
-type WindowStats struct {
-	Total    int
-	Failures int
+// ProviderHealthMetrics summarizes 24h in-memory latency and success rate for a provider.
+type ProviderHealthMetrics struct {
+	P95LatencyMs int64
+	SuccessRate  float64
 }
 
-// Store abstracts persistence for ai_providers and provider_call_logs.
+// Store abstracts persistence for ai_providers.
 type Store interface {
 	ListEnabledProviders(ctx context.Context, pool domain.PoolType) ([]ProviderNode, error)
 	GetProviderByID(ctx context.Context, id string) (*ProviderNode, error)
-	UpdateCircuitState(ctx context.Context, providerID string, state domain.CircuitState, openUntil *time.Time) error
-	InsertCallLog(ctx context.Context, log CallLog) error
-	GetWindowStats(ctx context.Context, providerID string, since time.Time) (WindowStats, error)
 }
 
 func parseExtraConfig(raw []byte) map[string]any {

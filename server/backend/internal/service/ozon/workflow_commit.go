@@ -139,7 +139,7 @@ func buildGeneratedAssetRow(
 ) AssetRow {
 	return AssetRow{
 		ID: assetID, ProjectID: proj.ID, UserID: userID, SectionID: &sec.ID, RunID: runID,
-		Kind: string(domain.AssetKindGenerated), SortOrder: sec.OrderIndex, VersionNumber: ver, IsActive: true,
+		Kind: string(domain.AssetKindGenerated), SortOrder: sec.OrderIndex, VersionNumber: ver,
 		FileName: fmt.Sprintf("section-%d-v%d.%s", sec.OrderIndex+1, ver, ext),
 		ObjectKey: key, ETag: etag, SHA256: meta.SHA256, MimeType: meta.MimeType, FileSize: int64(size),
 		Width: meta.Width, Height: meta.Height, RatioValid: meta.RatioValid,

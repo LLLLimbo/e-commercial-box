@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -18,7 +19,7 @@ func (s *Service) CreateSupportGroup(ctx context.Context, req CreateSupportGroup
 		Name:        strings.TrimSpace(req.Name),
 		Tag:         strings.TrimSpace(req.Tag),
 		Description: strings.TrimSpace(req.Description),
-		JoinStatus:  defaultVal(req.JoinStatus, "open"),
+		JoinStatus:  cmp.Or(strings.TrimSpace(req.JoinStatus), "open"),
 		QRObjectKey: strings.TrimSpace(req.QRObjectKey),
 		QRPublicURL: strings.TrimSpace(req.QRPublicURL),
 		SortOrder:   req.SortOrder,

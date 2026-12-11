@@ -17,11 +17,13 @@ const (
 
 // Service implements SMS verification, registration, multi-device login, and token lifecycle.
 type Service struct {
-	db        *pg.DB
-	tokens    *TokenManager
-	smsCfg    config.SMSConfig
-	smsSender SMSSender
-	nowFn     func() time.Time
+	db           *pg.DB
+	tokens       *TokenManager
+	smsCfg       config.SMSConfig
+	smsSender    SMSSender
+	smsStore     *smsMemoryStore
+	loginLockout *middleware.FailLockout
+	nowFn        func() time.Time
 }
 
 // NewService constructs an auth Service using the provided DB, auth/SMS configs, and SMSSender.
@@ -41,11 +43,13 @@ func NewService(db *pg.DB, authCfg config.AuthConfig, smsCfg config.SMSConfig, s
 		sender = NewAliyunSMSClient(smsCfg, false)
 	}
 	return &Service{
-		db:        db,
-		tokens:    tm,
-		smsCfg:    smsCfg,
-		smsSender: sender,
-		nowFn:     func() time.Time { return time.Now().UTC() },
+		db:           db,
+		tokens:       tm,
+		smsCfg:       smsCfg,
+		smsSender:    sender,
+		smsStore:     newSMSMemoryStore(),
+		loginLockout: middleware.NewFailLockout(),
+		nowFn:        func() time.Time { return time.Now().UTC() },
 	}, nil
 }
 

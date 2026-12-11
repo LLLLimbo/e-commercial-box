@@ -2,12 +2,15 @@ package admin
 
 import (
 	"context"
+	"strconv"
 	"strings"
+
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
 // ListQuotaLedger queries the immutable quota_ledger across users with phone/type/date filters.
 func (s *Service) ListQuotaLedger(ctx context.Context, q LedgerQuery) (AdminLedgerPage, error) {
-	page, pageSize, offset := normalizePaging(q.Page, q.PageSize)
+	page, pageSize, offset := pg.NormalizePaging(q.Page, q.PageSize, 200)
 	where, args := buildLedgerFilter(q)
 
 	var total int64
@@ -22,7 +25,7 @@ func (s *Service) ListQuotaLedger(ctx context.Context, q LedgerQuery) (AdminLedg
 		FROM quota_ledger l
 		JOIN users u ON u.id = l.user_id` + where + `
 		ORDER BY l.created_at DESC, l.id DESC
-		LIMIT $` + itoa(limitPos) + ` OFFSET $` + itoa(limitPos+1)
+		LIMIT $` + strconv.Itoa(limitPos) + ` OFFSET $` + strconv.Itoa(limitPos+1)
 	args = append(args, pageSize, offset)
 
 	rows, err := s.db.Pool().Query(ctx, query, args...)
@@ -50,23 +53,23 @@ func buildLedgerFilter(q LedgerQuery) (string, []any) {
 	var args []any
 	if uid := strings.TrimSpace(q.UserID); uid != "" {
 		args = append(args, uid)
-		clauses = append(clauses, "l.user_id = $"+itoa(len(args)))
+		clauses = append(clauses, "l.user_id = $"+strconv.Itoa(len(args)))
 	}
 	if ph := strings.TrimSpace(q.Phone); ph != "" {
 		args = append(args, "%"+ph+"%")
-		clauses = append(clauses, "u.phone LIKE $"+itoa(len(args)))
+		clauses = append(clauses, "u.phone LIKE $"+strconv.Itoa(len(args)))
 	}
 	if ct := strings.TrimSpace(q.ChangeType); ct != "" {
 		args = append(args, ct)
-		clauses = append(clauses, "l.change_type = $"+itoa(len(args)))
+		clauses = append(clauses, "l.change_type = $"+strconv.Itoa(len(args)))
 	}
 	if sd := strings.TrimSpace(q.StartDate); sd != "" {
 		args = append(args, sd)
-		clauses = append(clauses, "l.created_at >= $"+itoa(len(args))+"::timestamptz")
+		clauses = append(clauses, "l.created_at >= $"+strconv.Itoa(len(args))+"::timestamptz")
 	}
 	if ed := strings.TrimSpace(q.EndDate); ed != "" {
 		args = append(args, ed)
-		clauses = append(clauses, "l.created_at <= $"+itoa(len(args))+"::timestamptz")
+		clauses = append(clauses, "l.created_at <= $"+strconv.Itoa(len(args))+"::timestamptz")
 	}
 	if len(clauses) == 0 {
 		return "", nil

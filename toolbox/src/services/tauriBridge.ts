@@ -12,17 +12,6 @@ export interface LocalSettingEntry {
   updatedAt: number;
 }
 
-export interface ProjectMirrorRecord {
-  projectId: string;
-  userId: string;
-  name: string;
-  heroCount: number;
-  detailCount: number;
-  coverAssetId?: string | null;
-  cloudExpiresAt: number;
-  syncedAt: number;
-}
-
 export interface CacheStats {
   cacheDir: string;
   totalBytes: number;
@@ -311,18 +300,6 @@ export const tauriBridge = {
       return { freedBytes: 18_420_000, deletedCount: 11 };
     }
     return { freedBytes: 12_900_000, deletedCount: 8 };
-  },
-
-  async projectMirrorUpsert(record: ProjectMirrorRecord): Promise<void> {
-    if (isTauriRuntime()) {
-      await invokeTauri('project_mirror_upsert', { record });
-    }
-  },
-
-  async projectMirrorDelete(userId: string, projectId: string): Promise<void> {
-    if (isTauriRuntime()) {
-      await invokeTauri('project_mirror_delete', { userId, projectId });
-    }
   },
 
   async exportProjectImages(request: ExportProjectRequest): Promise<ExportResult> {

@@ -101,15 +101,13 @@ erDiagram
     projects ||--o{ project_assets : contains
     projects ||--o{ project_sections : structures
     projects ||--o{ generation_runs : executes
-    project_sections ||--o| section_internal_prompts : isolates
 
-    ai_providers ||--o{ provider_call_logs : logs
     admins ||--o{ admin_audit_logs : writes
 ```
 
-### 2.2 详细 DDL 规范
+### 2.2 详细 DDL 规范（17 张核心表，基线见 `server/backend/migrations/000001_init.up.sql`）
 
-#### A. 用户、多端会话与阿里云短信
+#### A. 用户与多端会话（短信验证码与防爆破锁定由服务端内存 TTL Store / Lockout 托管）
 
 ```sql
 CREATE TABLE users (
@@ -120,10 +118,6 @@ CREATE TABLE users (
     frozen_quota    BIGINT NOT NULL DEFAULT 0 CHECK (frozen_quota >= 0),
     total_generated BIGINT NOT NULL DEFAULT 0 CHECK (total_generated >= 0),
     status          VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
-    login_fail_count INT NOT NULL DEFAULT 0,
-    login_locked_until TIMESTAMPTZ,
-    redeem_fail_count INT NOT NULL DEFAULT 0,
-    redeem_locked_until TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -142,21 +136,6 @@ CREATE TABLE user_sessions (
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_user_sessions_user_active ON user_sessions(user_id) WHERE revoked_at IS NULL;
-
--- 阿里云短信验证码与频控记录
-CREATE TABLE sms_verifications (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    phone       VARCHAR(20) NOT NULL,
-    purpose     VARCHAR(24) NOT NULL CHECK (purpose IN ('register', 'reset_password')),
-    code_hash   CHAR(64) NOT NULL,
-    client_ip   INET NOT NULL,
-    attempts    INT NOT NULL DEFAULT 0,
-    expires_at  TIMESTAMPTZ NOT NULL,                       -- created_at + 5 minutes
-    consumed_at TIMESTAMPTZ,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX idx_sms_phone_created ON sms_verifications(phone, created_at DESC);
-CREATE INDEX idx_sms_ip_created ON sms_verifications(client_ip, created_at DESC);
 ```
 
 #### B. 商业化套餐（永久有效）、兑换码与账本
@@ -180,7 +159,6 @@ CREATE TABLE redemption_batches (
     batch_name      VARCHAR(100) NOT NULL,
     channel_tag     VARCHAR(64) NOT NULL DEFAULT 'taobao',
     total_count     INT NOT NULL CHECK (total_count > 0),
-    redeemed_count  INT NOT NULL DEFAULT 0,
     code_expires_at TIMESTAMPTZ,                            -- 兑换码本身可兑换截止期；兑换入账后额度永久有效
     status          VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'voided')),
     created_by      UUID NOT NULL,
@@ -190,7 +168,6 @@ CREATE TABLE redemption_batches (
 CREATE TABLE redemption_codes (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     batch_id         UUID NOT NULL REFERENCES redemption_batches(id),
-    package_id       UUID NOT NULL REFERENCES packages(id),
     code_hash        CHAR(64) NOT NULL UNIQUE,              -- HMAC-SHA256(normalized_code, server_secret)
     code_mask        VARCHAR(24) NOT NULL,                  -- 如 AB34-****-****-XY89
     status           VARCHAR(16) NOT NULL DEFAULT 'unused' CHECK (status IN ('unused', 'redeemed', 'voided')),
@@ -217,9 +194,10 @@ CREATE TABLE quota_ledger (
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_quota_ledger_user_time ON quota_ledger(user_id, created_at DESC);
+CREATE INDEX idx_quota_ledger_ref ON quota_ledger(ref_id) WHERE ref_id IS NOT NULL;
 ```
 
-#### C. Ozon 生图业务（含提示词物理隔离表与 7 天清理控制）
+#### C. Ozon 生图业务（含提示词私有列隔离与 7 天清理控制）
 
 ```sql
 CREATE TABLE projects (
@@ -234,7 +212,6 @@ CREATE TABLE projects (
     advanced_mode     BOOLEAN NOT NULL DEFAULT false,
     identity_hash     CHAR(64),                             -- 首图 SHA256，用于同款最近 5 次历史避重
     brief_cache       JSONB,                                -- 商品名称/品类/不确定项/ozonAnalysis（脱敏）
-    brief_signature   CHAR(64),
     reanalyze_count   INT NOT NULL DEFAULT 0 CHECK (reanalyze_count >= 0),
     cloned_from_id    UUID REFERENCES projects(id),
     expires_at        TIMESTAMPTZ NOT NULL,                 -- created_at + 7 days（控制只读锁定）
@@ -250,8 +227,11 @@ CREATE TABLE project_sections (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id          UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     order_index         INT NOT NULL,
-    kind                VARCHAR(16) NOT NULL CHECK (kind IN ('HERO', 'DETAIL')),
     image_role          VARCHAR(24) NOT NULL CHECK (image_role IN ('catalog_main', 'catalog_aux', 'rich_detail')),
+    kind                VARCHAR(16) GENERATED ALWAYS AS (
+                            CASE WHEN image_role = 'rich_detail' THEN 'DETAIL' ELSE 'HERO' END
+                        ) STORED,
+    shot_role           VARCHAR(32) NOT NULL DEFAULT '',
     title               VARCHAR(160) NOT NULL,
     objective           TEXT NOT NULL DEFAULT '',
     buyer_question      TEXT NOT NULL DEFAULT '',
@@ -259,7 +239,8 @@ CREATE TABLE project_sections (
     user_override_note  TEXT NOT NULL DEFAULT '',           -- 高级模式用户补充意图
     reference_asset_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     display_spec        JSONB,                              -- 套装 OzonDisplay
-    current_asset_id    UUID,
+    current_asset_id    UUID,                               -- 唯一生效版本真相源
+    internal_prompt     JSONB,                              -- 【仅服务端】storyboardPrompt / dispatchedPrompt / referenceView，任何导出接口禁止查询
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (project_id, order_index)
@@ -274,7 +255,6 @@ CREATE TABLE project_assets (
     kind           VARCHAR(24) NOT NULL CHECK (kind IN ('source_main', 'source_ref', 'generated')),
     sort_order     INT NOT NULL DEFAULT 0,
     version_number INT NOT NULL DEFAULT 1,
-    is_active      BOOLEAN NOT NULL DEFAULT true,
     file_name      VARCHAR(255) NOT NULL,
     object_key     TEXT NOT NULL UNIQUE,                    -- ephemeral/uploads/... 或 ephemeral/generated/...
     etag           VARCHAR(128) NOT NULL DEFAULT '',
@@ -283,7 +263,6 @@ CREATE TABLE project_assets (
     file_size      BIGINT NOT NULL,
     width          INT,
     height         INT,
-    ratio_valid    BOOLEAN,                                 -- width * 4 == height * 3
     public_meta    JSONB NOT NULL DEFAULT '{}'::jsonb,      -- 脱敏溯源信息（角色/事实/参考图ID，绝无 Prompt）
     expires_at     TIMESTAMPTZ NOT NULL,                    -- created_at + 7 days
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -297,10 +276,10 @@ CREATE TABLE generation_runs (
     idempotency_key  VARCHAR(128) NOT NULL UNIQUE,
     run_type         VARCHAR(24) NOT NULL CHECK (run_type IN ('create', 'recompose', 'repaint', 'replay')),
     target_section_id UUID REFERENCES project_sections(id),
+    priority         INT NOT NULL DEFAULT 0,
     status           VARCHAR(24) NOT NULL CHECK (status IN ('PENDING', 'RUNNING', 'WAITING_INPUT', 'WAITING_PROMPTS', 'COMPLETED', 'PARTIAL', 'FAILED', 'INTERRUPTED', 'CANCELED')),
     stage            VARCHAR(32) NOT NULL DEFAULT 'PREPARE',
-    rule_version     INT NOT NULL DEFAULT 13,
-    frozen_rules     JSONB NOT NULL,                        -- 【仅服务端】受理时冻结的 6 大规则快照
+    rule_version     INT NOT NULL DEFAULT 14,
     checkpoint       JSONB NOT NULL DEFAULT '{}'::jsonb,    -- 【仅服务端】规划/分镜/上游task状态/请求进度
     reserved_quota   INT NOT NULL DEFAULT 0,
     deducted_quota   INT NOT NULL DEFAULT 0,
@@ -313,17 +292,9 @@ CREATE TABLE generation_runs (
 );
 CREATE INDEX idx_runs_project_created ON generation_runs(project_id, created_at DESC);
 CREATE INDEX idx_runs_lease ON generation_runs(status, lease_until) WHERE status IN ('PENDING', 'RUNNING');
-
--- 【核心安全隔离表】仅服务端访问，任何 Client/Admin 导出接口绝不查询并返回给终端用户
-CREATE TABLE section_internal_prompts (
-    section_id         UUID PRIMARY KEY REFERENCES project_sections(id) ON DELETE CASCADE,
-    run_id             UUID NOT NULL REFERENCES generation_runs(id) ON DELETE CASCADE,
-    storyboard_prompt  TEXT NOT NULL,
-    dispatched_prompt  TEXT NOT NULL,
-    reference_view     JSONB,                               -- OzonReferenceSelection (crop & sourceHash)
-    recomposition_meta JSONB,                               -- HeroFrame 历史对比记录
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+CREATE INDEX idx_runs_queue_pending ON generation_runs(priority DESC, created_at ASC, id ASC) WHERE status = 'PENDING' AND lease_token IS NULL;
+CREATE INDEX idx_runs_user_active ON generation_runs(user_id) WHERE status IN ('PENDING', 'RUNNING', 'WAITING_INPUT', 'WAITING_PROMPTS');
+CREATE INDEX idx_runs_section_active ON generation_runs(target_section_id) WHERE target_section_id IS NOT NULL AND status IN ('PENDING', 'RUNNING');
 ```
 
 #### D. 提示词模板与多上游路由池
@@ -354,26 +325,11 @@ CREATE TABLE ai_providers (
     weight            INT NOT NULL DEFAULT 100 CHECK (weight > 0),
     max_concurrency   INT NOT NULL DEFAULT 10 CHECK (max_concurrency > 0),
     enabled           BOOLEAN NOT NULL DEFAULT true,
-    circuit_state     VARCHAR(16) NOT NULL DEFAULT 'CLOSED' CHECK (circuit_state IN ('CLOSED', 'OPEN', 'HALF_OPEN')),
-    circuit_open_until TIMESTAMPTZ,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE TABLE provider_call_logs (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    provider_id     UUID NOT NULL REFERENCES ai_providers(id),
-    run_id          UUID REFERENCES generation_runs(id),
-    stage           VARCHAR(32) NOT NULL,
-    upstream_task_id VARCHAR(128),
-    success         BOOLEAN NOT NULL,
-    http_status     INT,
-    error_code      VARCHAR(64),
-    latency_ms      INT NOT NULL,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX idx_provider_logs_health ON provider_call_logs(provider_id, created_at DESC);
 ```
+> 注：熔断状态（`circuit_state` / `circuit_open_until`）与 24h P95/成功率统计由路由网关在内存中维护，不再高频落库。
 
 #### E. 运营配置（公告 / 双端版本 / 售后微信群 / 管理员审计）
 
@@ -437,33 +393,21 @@ CREATE TABLE admin_audit_logs (
     detail      JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX idx_admin_audit_logs_created ON admin_audit_logs(created_at DESC);
 ```
 
 ---
 
-## 3. 客户端本地 SQLite 数据库设计（Rust + Tauri）
+## 3. 客户端本地 SQLite 数据库设计（Rust + Tauri，精简 2 表）
 
-本地 SQLite 仅存放**非敏感业务缓存索引与 UI 偏好**；`Refresh Token` 统一写入操作系统安全钥匙串（Windows Credential Manager / macOS Keychain），退出登录或切换账号时仅清理/切换对应 `user_id` 视图，不交叉泄露历史记录。
+本地 SQLite 仅存放**非敏感业务缓存索引与 UI 偏好**（含按 `user_id` 作用域隔离的公告已读列表与加密降级令牌）；`Refresh Token` 优先写入操作系统安全钥匙串（Windows Credential Manager / macOS Keychain），退出登录或切换账号时仅清理/切换对应 `user_id` 视图，不交叉泄露历史记录。
 
 ```sql
--- 全局/用户偏好设置（如主题、缓存目录、导出目录、窗口位置、记住的手机号）
+-- 全局/用户偏好与轻量状态（主题、缓存/导出目录、已读公告 JSON、降级加密凭据 JSON）
 CREATE TABLE local_settings (
     key        TEXT PRIMARY KEY,
     value      TEXT NOT NULL,
     updated_at INTEGER NOT NULL
-);
-
--- 作品列表本地镜像（支持冷启动秒开与离线查看本地缓存作品）
-CREATE TABLE local_projects_mirror (
-    project_id      TEXT NOT NULL,
-    user_id         TEXT NOT NULL,
-    name            TEXT NOT NULL,
-    hero_count      INTEGER NOT NULL,
-    detail_count    INTEGER NOT NULL,
-    cover_asset_id  TEXT,
-    cloud_expires_at INTEGER NOT NULL,                      -- Unix Epoch Seconds
-    synced_at       INTEGER NOT NULL,
-    PRIMARY KEY (project_id, user_id)
 );
 
 -- 本地文件缓存索引（零 S3 流量核心表）
@@ -482,14 +426,6 @@ CREATE TABLE cached_assets (
     PRIMARY KEY (asset_id, user_id)
 );
 CREATE INDEX idx_cached_assets_project ON cached_assets(user_id, project_id);
-
--- 公告已读状态（避免重复弹窗打扰）
-CREATE TABLE read_announcements (
-    user_id         TEXT NOT NULL,
-    announcement_id TEXT NOT NULL,
-    read_at         INTEGER NOT NULL,
-    PRIMARY KEY (user_id, announcement_id)
-);
 ```
 
 ---
@@ -503,7 +439,7 @@ CREATE TABLE read_announcements (
 4. **租约巡检兜底（Lease Reconciler）**：后台每 30 秒扫描 `status IN ('PENDING', 'RUNNING') AND lease_until < now()` 的异常中断任务；对未决图片槽位若存在 `upstream_task_id` 则先查上游任务状态（已成图则补传 S3 并扣费，确定失败或无任务则释放冻结额度）。
 
 ### 4.2 提示词零泄露架构隔离
-- **物理表隔离**：所有组装后的 `dispatched_prompt` 仅存入 `section_internal_prompts`，`frozen_rules` 与 `checkpoint` 仅存在于 `generation_runs` 内部列。
+- **私有列与显式投影隔离**：组装后的 `dispatched_prompt` 仅存入 `project_sections.internal_prompt` 私有列，`checkpoint` 仅存在于 `generation_runs` 内部列；公开查询方法严格显式投影公共字段，绝不查询 `internal_prompt`。
 - **白名单 DTO 序列化**：`clientapi` 与 `adminapi`（除管理员提示词管理外）严格定义独立的 Go Response Struct，不含任何 prompt 字段。
 - **自动化安全测试门禁**：CI 集成测试中对 `GET /projects/:id`、`GET /runs/:id`、`POST /confirm-copy` 等全部客户端接口响应体执行关键字扫描断言，确保永不泄露系统规则片段。
 

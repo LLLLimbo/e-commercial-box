@@ -108,7 +108,7 @@ export class AdminHttpClient {
     }
   }
 
-  async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  private async fetchResponse(path: string, options: RequestOptions): Promise<Response> {
     const url = buildUrl(this.baseUrl, path, options.query);
     const headers = this.createHeaders(options);
 
@@ -129,6 +129,11 @@ export class AdminHttpClient {
       throw new AdminApiError(resp.status, parsed.code, parsed.msg, parsed.requestId);
     }
 
+    return resp;
+  }
+
+  async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const resp = await this.fetchResponse(path, options);
     const envelope = (await resp.json()) as ApiEnvelope<T>;
     if (envelope.code && envelope.code !== 'OK') {
       const errMsg = envelope.message || '业务处理失败';
@@ -142,26 +147,7 @@ export class AdminHttpClient {
   }
 
   async downloadBlob(path: string, options: RequestOptions = {}): Promise<{ blob: Blob; filename: string }> {
-    const url = buildUrl(this.baseUrl, path, options.query);
-    const headers = this.createHeaders(options);
-
-    const resp = await this.fetchImpl(url, {
-      ...options,
-      headers,
-    });
-
-    if (resp.status === 401) {
-      this.handleUnauthorized(options.silent);
-    }
-
-    if (!resp.ok) {
-      const parsed = await this.parseErrorBody(resp);
-      if (!options.silent) {
-        this.notifyError(parsed.msg);
-      }
-      throw new AdminApiError(resp.status, parsed.code, parsed.msg, parsed.requestId);
-    }
-
+    const resp = await this.fetchResponse(path, options);
     const disposition = resp.headers.get('Content-Disposition') || '';
     const match = /filename="?([^";]+)"?/i.exec(disposition);
     const filename = match?.[1] || 'export.csv';

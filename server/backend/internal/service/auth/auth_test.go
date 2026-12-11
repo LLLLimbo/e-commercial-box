@@ -373,7 +373,6 @@ func cleanAuthTables(t *testing.T, db *pg.DB, phones ...string) {
 	t.Helper()
 	ctx := context.Background()
 	for _, p := range phones {
-		_, _ = db.Pool().Exec(ctx, `DELETE FROM sms_verifications WHERE phone = $1`, p)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM users WHERE phone = $1`, p)
 	}
 }

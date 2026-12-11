@@ -12,7 +12,6 @@ import (
 )
 
 // TestAliyunSMSLiveSendIntegration sends one real register verification SMS when LIVE_E2E_SMS=1.
-// Leaves the sms_verifications row in PostgreSQL so the recipient can optionally complete registration.
 func TestAliyunSMSLiveSendIntegration(t *testing.T) {
 	if os.Getenv("LIVE_E2E_SMS") != "1" {
 		t.Skip("LIVE_E2E_SMS != 1")

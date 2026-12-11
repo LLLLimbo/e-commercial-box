@@ -67,10 +67,10 @@ func TestPostgresMigrationsAndTxIntegration(t *testing.T) {
 	}
 
 	expectedTables := []string{
-		"users", "user_sessions", "sms_verifications",
+		"users", "user_sessions",
 		"packages", "redemption_batches", "redemption_codes", "quota_ledger",
-		"projects", "project_sections", "project_assets", "generation_runs", "section_internal_prompts",
-		"prompt_templates", "ai_providers", "provider_call_logs",
+		"projects", "project_sections", "project_assets", "generation_runs",
+		"prompt_templates", "ai_providers",
 		"announcements", "app_releases", "support_groups", "admins", "admin_audit_logs",
 	}
 	for _, tbl := range expectedTables {

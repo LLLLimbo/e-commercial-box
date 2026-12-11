@@ -103,7 +103,7 @@ func TestAdminAPIHTTPIntegrationAndRBAC(t *testing.T) {
 	}
 	pkgID := decodeMap(t, w.Body.Bytes())["data"].(map[string]any)["id"].(string)
 	defer func() {
-		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_codes WHERE package_id = $1`, pkgID)
+		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_codes WHERE batch_id IN (SELECT id FROM redemption_batches WHERE package_id = $1)`, pkgID)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_batches WHERE package_id = $1`, pkgID)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM packages WHERE id = $1`, pkgID)
 	}()

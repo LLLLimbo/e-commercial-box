@@ -114,13 +114,7 @@ func (s *Service) enqueueRefineRun(
 	if err := s.ledger.Reserve(ctx, userID, runID, 1, "reserve:"+runID); err != nil {
 		return RunDTO{}, err
 	}
-	templates, err := s.repo.LoadPromptTemplates(ctx)
-	if err != nil {
-		_ = s.ledger.Release(ctx, userID, runID, 1, "release_init:"+runID, "单图精修初始化失败释放额度")
-		return RunDTO{}, err
-	}
-	rules := CompileOzonRules(templates, proj.OzonProduct.Composition != nil)
-	run := buildRefineRunRow(runID, proj.ID, userID, key, runType, sec, rules, refineCP, s.nowFn().UTC())
+	run := buildRefineRunRow(runID, proj.ID, userID, key, runType, sec, refineCP, s.nowFn().UTC())
 	if err := s.repo.CreateRun(ctx, run); err != nil {
 		_ = s.ledger.Release(ctx, userID, runID, 1, "release_init:"+runID, "单图精修入队失败释放额度")
 		return RunDTO{}, err
@@ -133,7 +127,6 @@ func buildRefineRunRow(
 	runID, projectID, userID, idemKey string,
 	runType domain.RunType,
 	sec *SectionRow,
-	rules OzonRuleSnapshot,
 	refineCP *RefineCheckpoint,
 	now time.Time,
 ) RunRow {
@@ -149,7 +142,6 @@ func buildRefineRunRow(
 		Status:          domain.RunStatusPending,
 		Stage:           "QUEUED",
 		RuleVersion:     OzonRuleVersion,
-		FrozenRules:     rules,
 		ReservedQuota:   1,
 		Checkpoint: RunCheckpoint{
 			WorkflowVersion: 4,

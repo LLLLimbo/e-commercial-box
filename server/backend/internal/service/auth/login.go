@@ -82,7 +82,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (AuthResponse, er
 		return AuthResponse{}, err
 	}
 
-	profile, pwHash, failCount, lockedUntil, err := s.fetchLoginUser(ctx, phone)
+	profile, pwHash, err := s.fetchLoginUser(ctx, phone)
 	if err != nil {
 		return AuthResponse{}, err
 	}
@@ -90,35 +90,37 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (AuthResponse, er
 	if profile.Status != string(domain.UserStatusActive) {
 		return AuthResponse{}, domain.NewError(domain.CodeForbidden, http.StatusForbidden, "账号已被禁用")
 	}
-	if lockedUntil != nil && now.Before(*lockedUntil) {
+	if s.loginLockout.Check(profile.ID, now) {
 		return AuthResponse{}, domain.ErrAccountLocked("密码连续错误次数过多，账号已临时锁定15分钟")
 	}
 
 	ok, err := VerifyPassword(req.Password, pwHash)
 	if err != nil || !ok {
-		return AuthResponse{}, s.recordLoginFailure(ctx, profile.ID, failCount, lockedUntil, now)
+		if s.loginLockout.RecordFailure(profile.ID, maxLoginFailures, loginLockDuration, now) {
+			return AuthResponse{}, domain.ErrAccountLocked("密码连续错误5次，账号已锁定15分钟")
+		}
+		return AuthResponse{}, domain.NewError(domain.CodeUnauthorized, http.StatusUnauthorized, "手机号或密码错误")
 	}
+	s.loginLockout.Reset(profile.ID)
 	return s.createLoginSession(ctx, profile, deviceID, platform, appVer, now)
 }
 
-func (s *Service) fetchLoginUser(ctx context.Context, phone string) (UserProfile, string, int, *time.Time, error) {
+func (s *Service) fetchLoginUser(ctx context.Context, phone string) (UserProfile, string, error) {
 	var (
-		profile     UserProfile
-		pwHash      string
-		failCount   int
-		lockedUntil *time.Time
+		profile UserProfile
+		pwHash  string
 	)
 	err := s.db.Pool().QueryRow(ctx, `
-		SELECT id::text, phone, password_hash, available_quota, frozen_quota, total_generated, status, login_fail_count, login_locked_until
+		SELECT id::text, phone, password_hash, available_quota, frozen_quota, total_generated, status
 		FROM users WHERE phone = $1
-	`, phone).Scan(&profile.ID, &profile.Phone, &pwHash, &profile.AvailableQuota, &profile.FrozenQuota, &profile.TotalGenerated, &profile.Status, &failCount, &lockedUntil)
+	`, phone).Scan(&profile.ID, &profile.Phone, &pwHash, &profile.AvailableQuota, &profile.FrozenQuota, &profile.TotalGenerated, &profile.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return UserProfile{}, "", 0, nil, domain.NewError(domain.CodeUnauthorized, http.StatusUnauthorized, "手机号或密码错误")
+		return UserProfile{}, "", domain.NewError(domain.CodeUnauthorized, http.StatusUnauthorized, "手机号或密码错误")
 	}
 	if err != nil {
-		return UserProfile{}, "", 0, nil, fmt.Errorf("query user login: %w", err)
+		return UserProfile{}, "", fmt.Errorf("query user login: %w", err)
 	}
-	return profile, pwHash, failCount, lockedUntil, nil
+	return profile, pwHash, nil
 }
 
 func (s *Service) createLoginSession(ctx context.Context, profile UserProfile, deviceID string, platform domain.Platform, appVer string, now time.Time) (AuthResponse, error) {
@@ -127,40 +129,15 @@ func (s *Service) createLoginSession(ctx context.Context, profile UserProfile, d
 		return AuthResponse{}, err
 	}
 	var sessionID string
-	err = s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			UPDATE users SET login_fail_count = 0, login_locked_until = NULL, updated_at = $1 WHERE id = $2
-		`, now, profile.ID); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, `
-			INSERT INTO user_sessions (user_id, refresh_token_hash, device_id, platform, app_version, last_seen_at, expires_at, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $6)
-			RETURNING id::text
-		`, profile.ID, refreshHash, deviceID, string(platform), appVer, now, now.Add(s.tokens.refreshTokenTTL)).Scan(&sessionID)
-	})
+	err = s.db.Pool().QueryRow(ctx, `
+		INSERT INTO user_sessions (user_id, refresh_token_hash, device_id, platform, app_version, last_seen_at, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $6)
+		RETURNING id::text
+	`, profile.ID, refreshHash, deviceID, string(platform), appVer, now, now.Add(s.tokens.refreshTokenTTL)).Scan(&sessionID)
 	if err != nil {
 		return AuthResponse{}, err
 	}
 	return s.buildAuthResponse(profile, sessionID, deviceID, platform, refreshPlain, now)
-}
-
-func (s *Service) recordLoginFailure(ctx context.Context, userID string, prevCount int, lockedUntil *time.Time, now time.Time) error {
-	if lockedUntil != nil && !now.Before(*lockedUntil) {
-		prevCount = 0
-	}
-	nextCount := prevCount + 1
-	if nextCount >= maxLoginFailures {
-		lockUntil := now.Add(loginLockDuration)
-		_, _ = s.db.Pool().Exec(ctx, `
-			UPDATE users SET login_fail_count = $1, login_locked_until = $2, updated_at = $3 WHERE id = $4
-		`, nextCount, lockUntil, now, userID)
-		return domain.ErrAccountLocked("密码连续错误5次，账号已锁定15分钟")
-	}
-	_, _ = s.db.Pool().Exec(ctx, `
-		UPDATE users SET login_fail_count = $1, login_locked_until = NULL, updated_at = $2 WHERE id = $3
-	`, nextCount, now, userID)
-	return domain.NewError(domain.CodeUnauthorized, http.StatusUnauthorized, "手机号或密码错误")
 }
 
 func (s *Service) buildAuthResponse(profile UserProfile, sessionID, deviceID string, platform domain.Platform, refreshPlain string, now time.Time) (AuthResponse, error) {

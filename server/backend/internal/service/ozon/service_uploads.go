@@ -65,7 +65,7 @@ func (s *Service) ConfirmUpload(ctx context.Context, userID, projectID string, i
 	kind := resolveUploadAssetKind(in.Kind)
 	asset := AssetRow{
 		ID: in.AssetID, ProjectID: p.ID, UserID: userID, Kind: kind, SortOrder: in.SortOrder,
-		VersionNumber: 1, IsActive: true, FileName: in.FileName, ObjectKey: in.ObjectKey,
+		VersionNumber: 1, FileName: in.FileName, ObjectKey: in.ObjectKey,
 		ETag: etag, SHA256: imgMeta.SHA256, MimeType: imgMeta.MimeType, FileSize: int64(len(raw)),
 		Width: imgMeta.Width, Height: imgMeta.Height, RatioValid: imgMeta.RatioValid,
 		PublicMeta: map[string]any{"kind": kind}, ExpiresAt: p.ExpiresAt, CreatedAt: s.nowFn().UTC(),
@@ -76,7 +76,7 @@ func (s *Service) ConfirmUpload(ctx context.Context, userID, projectID string, i
 	if kind == string(domain.AssetKindSourceMain) || p.IdentityHash == "" {
 		_ = s.repo.SetProjectIdentityHash(ctx, p.ID, imgMeta.SHA256)
 	}
-	return toAssetDTO(asset), nil
+	return toAssetDTO(asset, true), nil
 }
 
 func (s *Service) readUploadedObject(ctx context.Context, key string) ([]byte, string, error) {

@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/secretbox"
 	"e-commercial-box/server/backend/internal/service/router"
 )
 
@@ -112,7 +113,7 @@ func TestAsyncRefineConcurrencyLimitsAndBoundedWorkers(t *testing.T) {
 	}
 
 	aesKey := []byte("0123456789abcdef0123456789abcdef")
-	encKey, _ := router.EncryptAPIKey(aesKey, "sk-qtest")
+	encKey, _ := secretbox.Encrypt(aesKey, "sk-qtest")
 
 	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -211,7 +212,6 @@ func TestAsyncRefineConcurrencyLimitsAndBoundedWorkers(t *testing.T) {
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,priority,weight,max_concurrency,enabled) VALUES ($1,'llm','llm_vision','openai_chat',$2,$3,'gpt-6-luna',1,100,10,true)`, llmID, llmSrv.URL, encKey)
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,extra_config,priority,weight,max_concurrency,enabled) VALUES ($1,'img','image_gen','evolink_tasks',$2,$3,'gpt-image-2.5-flare',$4::jsonb,1,100,10,true)`, imgID, evoSrv.URL, encKey, `{"upload_url":"`+evoSrv.URL+`/upload"}`)
 	t.Cleanup(func() {
-		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM provider_call_logs WHERE provider_id IN ($1,$2)`, llmID, imgID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id IN ($1,$2)`, llmID, imgID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id = $1`, userID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID)

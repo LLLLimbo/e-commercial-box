@@ -11,7 +11,7 @@ func assembleConfirmedPrompt(
 	editableCopy string,
 	prodRules string,
 	isTextless bool,
-) (string, *OzonReferenceSelection, map[string]any) {
+) (string, *OzonReferenceSelection) {
 	factClaims, concept, palette, typography := extractConfirmedContext(run, sec.OrderIndex)
 	var copyLines []string
 	if strings.TrimSpace(editableCopy) != "" {
@@ -19,10 +19,8 @@ func assembleConfirmedPrompt(
 	}
 	dispatched := BuildOzonImagePrompt(sbPrompt, copyLines, sec.OrderIndex, proj.HeroCount, prodRules, factClaims, concept, palette, typography)
 	var refView *OzonReferenceSelection
-	var recompMeta map[string]any
 	if internal != nil {
 		refView = internal.ReferenceView
-		recompMeta = internal.RecompositionMeta
 	}
 	ozCtx := run.Checkpoint.Ozon
 	if ozCtx != nil && ozCtx.Product.Composition != nil && sec.DisplaySpec != nil {
@@ -30,7 +28,7 @@ func assembleConfirmedPrompt(
 		dispatched = InjectCompositionInstructions(dispatched, instr)
 		dispatched = CompositionReferencePrompt(dispatched, *ozCtx, sec.ReferenceAssetIDs, refView, "")
 	}
-	return dispatched, refView, recompMeta
+	return dispatched, refView
 }
 
 func buildConfirmedStoryboardPrompt(sec SectionRow, internal *InternalPromptRow, overrideNote string) string {

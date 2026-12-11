@@ -115,19 +115,15 @@ const (
 )
 
 type User struct {
-	ID                string
-	Phone             string
-	PasswordHash      string
-	AvailableQuota    int64
-	FrozenQuota       int64
-	TotalGenerated    int64
-	Status            UserStatus
-	LoginFailCount    int
-	LoginLockedUntil  *time.Time
-	RedeemFailCount   int
-	RedeemLockedUntil *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID             string
+	Phone          string
+	PasswordHash   string
+	AvailableQuota int64
+	FrozenQuota    int64
+	TotalGenerated int64
+	Status         UserStatus
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type UserSession struct {
@@ -201,7 +197,6 @@ type ProjectAsset struct {
 	Kind          AssetKind
 	SortOrder     int
 	VersionNumber int
-	IsActive      bool
 	FileName      string
 	ObjectKey     string
 	ETag          string
@@ -210,7 +205,6 @@ type ProjectAsset struct {
 	FileSize      int64
 	Width         int
 	Height        int
-	RatioValid    bool
 	ExpiresAt     time.Time
 	CreatedAt     time.Time
 }
@@ -226,21 +220,19 @@ func (a ProjectAsset) HasValid3x4Ratio() bool {
 }
 
 type AIProvider struct {
-	ID               string
-	Name             string
-	PoolType         PoolType
-	Protocol         ProviderProtocol
-	BaseURL          string
-	APIKeyEncrypted  string
-	ModelID          string
-	Priority         int
-	Weight           int
-	MaxConcurrency   int
-	Enabled          bool
-	CircuitState     CircuitState
-	CircuitOpenUntil *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID              string
+	Name            string
+	PoolType        PoolType
+	Protocol        ProviderProtocol
+	BaseURL         string
+	APIKeyEncrypted string
+	ModelID         string
+	Priority        int
+	Weight          int
+	MaxConcurrency  int
+	Enabled         bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type AppRelease struct {

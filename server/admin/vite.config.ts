@@ -19,6 +19,31 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@ant-design/pro-')) {
+            return 'pro-vendor';
+          }
+          if (
+            id.includes('node_modules/antd/') ||
+            id.includes('node_modules/@ant-design/icons') ||
+            id.includes('node_modules/rc-')
+          ) {
+            return 'antd-vendor';
+          }
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react-router')
+          ) {
+            return 'react-vendor';
+          }
+        },
+      },
+    },
+  },
   test: {
     globals: true,
     environment: 'jsdom',

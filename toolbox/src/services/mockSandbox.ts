@@ -11,6 +11,7 @@ import type {
   SupportGroupItem,
   UserProfile,
 } from '@/types/domain';
+import { tauriBridge } from '@/services/tauriBridge';
 import { formatRedemptionCode, isCompleteRedemptionCode, makeSvgDataUri, maskPhone } from '@/utils/format';
 
 export interface SandboxState {
@@ -607,3 +608,470 @@ export function formatAuthPhone(phone: string): UserProfile {
     maskedPhone: maskPhone(phone),
   };
 }
+
+export const sandboxApi = {
+  async sendSmsCode(_phone: string, _purpose: 'register' | 'reset_password'): Promise<{ cooldownSeconds: number }> {
+    return { cooldownSeconds: 60 };
+  },
+
+  async login(phone: string, password: string): Promise<{ user: UserProfile; accessToken: string }> {
+    if (password.length < 8) {
+      throw new Error('手机号或密码错误（密码至少 8 位）');
+    }
+    const state = loadSandboxState();
+    const user = formatAuthPhone(phone);
+    saveSandboxState({ ...state, user });
+    await tauriBridge.saveTokens({
+      userId: user.id,
+      accessToken: 'demo-access-token',
+      refreshToken: 'demo-refresh-token',
+    });
+    return { user, accessToken: 'demo-access-token' };
+  },
+
+  async register(phone: string, smsCode: string, _password: string): Promise<{ user: UserProfile; accessToken: string }> {
+    if (smsCode.trim().length !== 6) {
+      throw new Error('请输入 6 位阿里云短信验证码');
+    }
+    const state = loadSandboxState();
+    const user = formatAuthPhone(phone);
+    saveSandboxState({
+      ...state,
+      user,
+      quota: { availableQuota: 0, frozenQuota: 0, totalGenerated: 0 },
+      ledger: [],
+    });
+    await tauriBridge.saveTokens({
+      userId: user.id,
+      accessToken: 'demo-access-token',
+      refreshToken: 'demo-refresh-token',
+    });
+    return { user, accessToken: 'demo-access-token' };
+  },
+
+  async resetPassword(_phone: string, smsCode: string, _newPassword: string): Promise<void> {
+    if (smsCode.trim().length !== 6) {
+      throw new Error('请输入 6 位短信验证码');
+    }
+  },
+
+  async changePassword(oldPassword: string, newPassword: string): Promise<void> {
+    if (!oldPassword || oldPassword === newPassword) {
+      throw new Error('新密码不能与原密码相同');
+    }
+  },
+
+  async logout(): Promise<void> {
+    const state = loadSandboxState();
+    saveSandboxState({ ...state, user: null });
+  },
+
+  async getBootstrapData(): Promise<{
+    quota: QuotaSummary;
+    ledger: QuotaLedgerItem[];
+    projects: ProjectRecord[];
+    announcements: AnnouncementItem[];
+    supportGroups: SupportGroupItem[];
+    updateInfo: AppUpdateInfo;
+  }> {
+    const state = loadSandboxState();
+    return {
+      quota: state.quota,
+      ledger: state.ledger,
+      projects: state.projects,
+      announcements: state.announcements,
+      supportGroups: state.supportGroups,
+      updateInfo: state.updateInfo,
+    };
+  },
+
+  async getProjectDetail(projectId: string): Promise<ProjectRecord | null> {
+    return loadSandboxState().projects.find((p) => p.id === projectId) ?? null;
+  },
+
+  async redeemCode(code: string): Promise<{ result: RedeemResult; quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
+    const state = loadSandboxState();
+    const { next, result } = sandboxRedeemCode(state, code);
+    saveSandboxState(next);
+    return { result, quota: next.quota, ledger: next.ledger };
+  },
+
+  async analyzeProject(project: ProjectRecord): Promise<{ analysis: OzonAnalysisResult; project: ProjectRecord }> {
+    const state = loadSandboxState();
+    const { next, analysis } = sandboxAnalyzeProject(state, project);
+    saveSandboxState(next);
+    const updated = next.projects.find((p) => p.id === project.id) ?? { ...project, analysis };
+    return { analysis, project: updated };
+  },
+
+  async startGenerationRun(project: ProjectRecord): Promise<{
+    project: ProjectRecord;
+    quota: QuotaSummary;
+    ledger: QuotaLedgerItem[];
+  }> {
+    const state = loadSandboxState();
+    const required = project.heroCount + project.detailCount;
+    if (state.quota.availableQuota <= 0) {
+      throw new Error('ZERO_QUOTA_BLOCKED: 当前可用额度为 0，请先输入兑换码激活额度');
+    }
+    if (state.quota.availableQuota < required) {
+      throw new Error(`QUOTA_INSUFFICIENT: 当前可用 ${state.quota.availableQuota} 张，本次需冻结 ${required} 张`);
+    }
+
+    const plannedSections = buildPlannedSections(project);
+    const needsWaitingInput =
+      project.userDirection.includes('标注') && !project.ozonProduct.specifications.trim();
+
+    const reserveEntry: QuotaLedgerItem = {
+      id: `led-res-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      changeType: 'reserve',
+      deltaAvailable: -required,
+      deltaFrozen: required,
+      balanceAfter: state.quota.availableQuota - required,
+      description: `生图预占冻结（${required}张）`,
+      projectName: project.name,
+    };
+
+    const updatedProject: ProjectRecord = {
+      ...project,
+      runId: `run-${Date.now()}`,
+      runStatus: needsWaitingInput
+        ? 'WAITING_INPUT'
+        : project.advancedMode
+          ? 'WAITING_PROMPTS'
+          : 'RUNNING',
+      waitingQuestion: needsWaitingInput
+        ? {
+            id: 'q-missing-spec',
+            promptText: '您要求标注具体参数，但规格资料中未提供准确数值，请补充真实参数或选择按现有信息继续（不编造参数）。',
+            placeholder: '例如：保温时长 12 小时 / 材质 304 不锈钢',
+          }
+        : null,
+      sections: plannedSections.map((s) => ({
+        ...s,
+        status: !needsWaitingInput && !project.advancedMode ? 'generating' : 'pending',
+      })),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextQuota: QuotaSummary = {
+      availableQuota: state.quota.availableQuota - required,
+      frozenQuota: state.quota.frozenQuota + required,
+      totalGenerated: state.quota.totalGenerated,
+    };
+
+    const exists = state.projects.some((p) => p.id === project.id);
+    const projects = exists
+      ? state.projects.map((p) => (p.id === project.id ? updatedProject : p))
+      : [updatedProject, ...state.projects];
+
+    const next = {
+      ...state,
+      quota: nextQuota,
+      ledger: [reserveEntry, ...state.ledger],
+      projects,
+    };
+    saveSandboxState(next);
+
+    return { project: updatedProject, quota: next.quota, ledger: next.ledger };
+  },
+
+  async getQuotaSnapshot(): Promise<{ quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
+    const s = loadSandboxState();
+    return { quota: s.quota, ledger: s.ledger };
+  },
+
+  async submitWaitingAnswer(
+    project: ProjectRecord,
+    payload: { answer?: string; skip?: boolean },
+  ): Promise<ProjectRecord> {
+    const state = loadSandboxState();
+    const target = state.projects.find((p) => p.id === project.id) ?? project;
+    const extraSpec = payload.answer?.trim()
+      ? `${target.ozonProduct.specifications}\n${payload.answer.trim()}`.trim()
+      : target.ozonProduct.specifications;
+
+    const updated: ProjectRecord = {
+      ...target,
+      ozonProduct: { ...target.ozonProduct, specifications: extraSpec },
+      waitingQuestion: null,
+      runStatus: target.advancedMode ? 'WAITING_PROMPTS' : 'RUNNING',
+      sections: target.sections.map((s) => ({
+        ...s,
+        status: target.advancedMode ? 'pending' : 'generating',
+      })),
+    };
+    saveSandboxState({
+      ...state,
+      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
+    });
+    return updated;
+  },
+
+  async confirmAdvancedCopy(
+    project: ProjectRecord,
+    edits: Array<{ sectionId: string; editableCopy: string; userOverrideNote: string }>,
+  ): Promise<ProjectRecord> {
+    const state = loadSandboxState();
+    const target = state.projects.find((p) => p.id === project.id) ?? project;
+    const editMap = new Map(edits.map((e) => [e.sectionId, e]));
+    const updated: ProjectRecord = {
+      ...target,
+      runStatus: 'RUNNING',
+      sections: target.sections.map((s) => {
+        const patch = editMap.get(s.id);
+        return {
+          ...s,
+          editableCopy: patch ? patch.editableCopy : s.editableCopy,
+          userOverrideNote: patch ? patch.userOverrideNote : s.userOverrideNote,
+          status: 'generating',
+        };
+      }),
+      updatedAt: new Date().toISOString(),
+    };
+
+    saveSandboxState({
+      ...state,
+      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
+    });
+    return updated;
+  },
+
+  async completeSectionSlot(
+    projectId: string,
+    sectionId: string,
+    simulateFail = false,
+  ): Promise<{ project: ProjectRecord; quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
+    const state = loadSandboxState();
+    const target = state.projects.find((p) => p.id === projectId);
+    if (!target) throw new Error('作品不存在');
+
+    let newQuota = { ...state.quota };
+    let newLedger = [...state.ledger];
+
+    const sections = target.sections.map((s) => {
+      if (s.id !== sectionId) return s;
+      if (simulateFail) {
+        if (newQuota.frozenQuota > 0) {
+          newQuota = {
+            ...newQuota,
+            frozenQuota: newQuota.frozenQuota - 1,
+            availableQuota: newQuota.availableQuota + 1,
+          };
+          newLedger = [
+            {
+              id: `led-rel-${Date.now()}`,
+              createdAt: new Date().toISOString(),
+              changeType: 'release',
+              deltaAvailable: 1,
+              deltaFrozen: -1,
+              balanceAfter: newQuota.availableQuota,
+              description: '单张生图失败退还冻结额度（未扣费）',
+              projectName: target.name,
+              imageIndex: s.orderIndex + 1,
+            },
+            ...newLedger,
+          ];
+        }
+        return {
+          ...s,
+          status: 'failed' as const,
+          failureReason: '上游生图通道超时响应，系统已拦截异常',
+          errorNoCharge: true,
+        };
+      }
+
+      const nextVer = s.versions.length + 1;
+      const lines = s.editableCopy.split('\n');
+      const imgUrl = makeSvgDataUri(
+        lines[0] || target.name.toUpperCase(),
+        lines[1] || 'Официальный стандарт качества Ozon',
+        s.imageRole === 'catalog_main' ? 'ГЛАВНОЕ ФОТО' : `КАДР ${s.orderIndex + 1}`,
+        s.orderIndex % 2 === 0
+          ? { bg1: '#EFF4FB', bg2: '#D8E6FB', accent: '#1A73E8' }
+          : { bg1: '#F4F7FB', bg2: '#E1EFE6', accent: '#137333' },
+      );
+      const assetId = `ast-${s.id}-v${nextVer}-${Date.now()}`;
+      const version = {
+        assetId,
+        versionNumber: nextVer,
+        imageUrl: imgUrl,
+        isCached: true,
+        width: 900,
+        height: 1200,
+        ratioValid: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (newQuota.frozenQuota > 0) {
+        newQuota = {
+          ...newQuota,
+          frozenQuota: newQuota.frozenQuota - 1,
+          totalGenerated: newQuota.totalGenerated + 1,
+        };
+        newLedger = [
+          {
+            id: `led-ded-${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            changeType: 'deduct',
+            deltaAvailable: 0,
+            deltaFrozen: -1,
+            balanceAfter: newQuota.availableQuota,
+            description: '成图落盘 S3 并缓存成功扣费',
+            projectName: target.name,
+            imageIndex: s.orderIndex + 1,
+          },
+          ...newLedger,
+        ];
+      }
+
+      return {
+        ...s,
+        status: 'ready' as const,
+        failureReason: undefined,
+        errorNoCharge: false,
+        currentAssetId: assetId,
+        versions: [...s.versions, version],
+      };
+    });
+
+    const stillGenerating = sections.some((s) => s.status === 'generating' || s.status === 'pending');
+    const hasFailed = sections.some((s) => s.status === 'failed');
+    const updated: ProjectRecord = {
+      ...target,
+      sections,
+      coverImageUrl: sections[0]?.versions.at(-1)?.imageUrl ?? target.coverImageUrl,
+      isCachedLocally: true,
+      cachedBytes: sections.filter((s) => s.versions.length > 0).length * 1_450_000,
+      runStatus: stillGenerating ? 'RUNNING' : hasFailed ? 'PARTIAL' : 'COMPLETED',
+      updatedAt: new Date().toISOString(),
+    };
+
+    const next = {
+      ...state,
+      quota: newQuota,
+      ledger: newLedger,
+      projects: state.projects.map((p) => (p.id === projectId ? updated : p)),
+    };
+    saveSandboxState(next);
+    return { project: updated, quota: newQuota, ledger: newLedger };
+  },
+
+  async advanceQueuedSectionSlot(projectId: string, sectionId: string): Promise<ProjectRecord | null> {
+    const state = loadSandboxState();
+    const target = state.projects.find((p) => p.id === projectId);
+    if (!target) return null;
+    const updated: ProjectRecord = {
+      ...target,
+      sections: target.sections.map((s) =>
+        s.id === sectionId && s.status === 'queued'
+          ? { ...s, status: 'generating' as const, queuePosition: undefined }
+          : s,
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+    saveSandboxState({
+      ...state,
+      projects: state.projects.map((p) => (p.id === projectId ? updated : p)),
+    });
+    return updated;
+  },
+
+  async regenerateSection(
+    project: ProjectRecord,
+    sectionId: string,
+    mode: 'recompose' | 'repaint' | 'replay',
+    instruction?: string,
+  ): Promise<{ project: ProjectRecord; quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
+    const state = loadSandboxState();
+    const target = state.projects.find((p) => p.id === project.id) ?? project;
+    if (Date.now() >= new Date(target.expiresAt).getTime()) {
+      throw new Error('PROJECT_READONLY_EXPIRED: 作品已超过 7 天保留期，已转为只读模式');
+    }
+    if (state.quota.availableQuota < 1) {
+      throw new Error('ZERO_QUOTA_BLOCKED: 可用额度不足 1 张，请先使用兑换码激活');
+    }
+
+    const nextQuota: QuotaSummary = {
+      availableQuota: state.quota.availableQuota - 1,
+      frozenQuota: state.quota.frozenQuota + 1,
+      totalGenerated: state.quota.totalGenerated,
+    };
+
+    const reserveItem: QuotaLedgerItem = {
+      id: `led-edit-res-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      changeType: 'reserve',
+      deltaAvailable: -1,
+      deltaFrozen: 1,
+      balanceAfter: nextQuota.availableQuota,
+      description:
+        mode === 'recompose'
+          ? '主图换构图预占 1 额度'
+          : mode === 'repaint'
+            ? `局部修改预占 1 额度 (${instruction?.slice(0, 16) || '微调'})`
+            : '原方案重新生成预占 1 额度',
+      projectName: target.name,
+    };
+
+    const queuedCount = target.sections.filter((s) => s.status === 'queued' || s.status === 'generating').length;
+    const updated: ProjectRecord = {
+      ...target,
+      sections: target.sections.map((s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              status: 'queued' as const,
+              activeRunId: `sandbox-refine-${sectionId}-${Date.now()}`,
+              queuePosition: queuedCount + 1,
+              userOverrideNote: instruction || s.userOverrideNote,
+              failureReason: undefined,
+            }
+          : s,
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const next = {
+      ...state,
+      quota: nextQuota,
+      ledger: [reserveItem, ...state.ledger],
+      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
+    };
+    saveSandboxState(next);
+    return { project: updated, quota: nextQuota, ledger: next.ledger };
+  },
+
+  async activateVersion(project: ProjectRecord, sectionId: string, assetId: string): Promise<ProjectRecord> {
+    const state = loadSandboxState();
+    const target = state.projects.find((p) => p.id === project.id) ?? project;
+    const updated: ProjectRecord = {
+      ...target,
+      sections: target.sections.map((s) => (s.id === sectionId ? { ...s, currentAssetId: assetId } : s)),
+    };
+    saveSandboxState({
+      ...state,
+      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
+    });
+    return updated;
+  },
+
+  async deleteProjectCloud(projectId: string): Promise<ProjectRecord[]> {
+    const state = loadSandboxState();
+    const projects = state.projects.filter((p) => p.id !== projectId);
+    saveSandboxState({ ...state, projects });
+    return projects;
+  },
+
+  async refreshSupportGroups(): Promise<SupportGroupItem[]> {
+    const state = loadSandboxState();
+    const refreshed = state.supportGroups.map((g) => ({
+      ...g,
+      qrPublicUrl: `${g.qrPublicUrl.split('?')[0]}?t=${Date.now()}`,
+      updatedAt: new Date().toISOString(),
+    }));
+    saveSandboxState({ ...state, supportGroups: refreshed });
+    return refreshed;
+  },
+};

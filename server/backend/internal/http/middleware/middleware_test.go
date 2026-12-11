@@ -214,3 +214,28 @@ func TestRateLimitAndAuthMiddlewares(t *testing.T) {
 		t.Fatalf("expected 403 for insufficient role, got %d", aW.Code)
 	}
 }
+
+func TestFailLockoutLifecycle(t *testing.T) {
+	lockout := NewFailLockout()
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	for i := range 4 {
+		if locked := lockout.RecordFailure("u1", 5, 15*time.Minute, base.Add(time.Duration(i)*time.Second)); locked {
+			t.Fatalf("unexpected lock on fail %d", i+1)
+		}
+	}
+	if !lockout.RecordFailure("u1", 5, 15*time.Minute, base.Add(4*time.Second)) {
+		t.Fatal("expected lock on 5th failure")
+	}
+	if !lockout.Check("u1", base.Add(10*time.Minute)) {
+		t.Fatal("expected still locked at +10m")
+	}
+	if lockout.Check("u1", base.Add(16*time.Minute)) {
+		t.Fatal("expected unlocked after 15m")
+	}
+	lockout.RecordFailure("u2", 5, 15*time.Minute, base)
+	lockout.Reset("u2")
+	if lockout.Check("u2", base) {
+		t.Fatal("expected reset key unlocked")
+	}
+}

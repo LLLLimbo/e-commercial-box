@@ -11,14 +11,6 @@ import type {
 } from '@/types/domain';
 import { detectClientPlatform, tauriBridge } from '@/services/tauriBridge';
 import {
-  buildPlannedSections,
-  formatAuthPhone,
-  loadSandboxState,
-  sandboxAnalyzeProject,
-  sandboxRedeemCode,
-  saveSandboxState,
-} from '@/services/mockSandbox';
-import {
   APP_VERSION,
   apiRawGetJson,
   apiRequest,
@@ -32,26 +24,20 @@ import {
   applyBackendRunDTO,
   applyBackendRunEvent,
   assertSanitizedPayload,
-  fromBackendAnnouncement,
   fromBackendBriefCache,
-  fromBackendLedgerEntry,
   fromBackendProjectDetail,
   fromBackendProjectListItem,
-  fromBackendSupportGroup,
   fromBackendUpdateResponse,
   toBackendOzonProduct,
   toBackendOzonReferences,
-  type BackendAnnouncement,
   type BackendBriefCacheDTO,
-  type BackendLedgerEntry,
   type BackendProjectDetail,
   type BackendProjectListItem,
   type BackendRunDTO,
   type BackendRunEvent,
-  type BackendSupportGroup,
   type BackendTauriUpdateResponse,
 } from '@/services/apiMappers';
-import { makeSvgDataUri, maskPhone } from '@/utils/format';
+import { maskPhone } from '@/utils/format';
 
 export { APP_VERSION };
 
@@ -65,6 +51,35 @@ interface BackendAuthResponse {
     frozenQuota: number;
     totalGenerated: number;
   };
+}
+
+let sandboxApiPromise: Promise<typeof import('./mockSandbox')['sandboxApi']> | null = null;
+function loadSandboxApi() {
+  sandboxApiPromise ??= import('./mockSandbox').then((m) => m.sandboxApi);
+  return sandboxApiPromise;
+}
+
+async function persistLiveAuth(data: BackendAuthResponse): Promise<{ user: UserProfile; accessToken: string }> {
+  const user: UserProfile = {
+    id: data.user.id,
+    phone: data.user.phone,
+    maskedPhone: maskPhone(data.user.phone),
+  };
+  setAuthSession({ userId: user.id, accessToken: data.accessToken, refreshToken: data.refreshToken });
+  await tauriBridge.saveTokens({
+    userId: user.id,
+    accessToken: data.accessToken,
+    refreshToken: data.refreshToken,
+  });
+  return { user, accessToken: data.accessToken };
+}
+
+async function fetchLiveQuotaSnapshot(): Promise<{ quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
+  const [quota, ledgerPage] = await Promise.all([
+    apiRequest<QuotaSummary>('/api/v1/quota/summary'),
+    apiRequest<{ items: QuotaLedgerItem[] }>('/api/v1/quota/ledger?page=1&pageSize=50'),
+  ]);
+  return { quota, ledger: ledgerPage.items ?? [] };
 }
 
 async function resolveAssetDisplayUrl(userId: string, projectId: string, assetId: string, expiresAtIso: string): Promise<string> {
@@ -187,7 +202,7 @@ export const apiClient = {
         body: JSON.stringify({ phone, purpose }),
       });
     }
-    return { cooldownSeconds: 60 };
+    return (await loadSandboxApi()).sendSmsCode(phone, purpose);
   },
 
   async login(phone: string, password: string): Promise<{ user: UserProfile; accessToken: string }> {
@@ -202,32 +217,9 @@ export const apiClient = {
           appVersion: APP_VERSION,
         }),
       });
-      const user: UserProfile = {
-        id: data.user.id,
-        phone: data.user.phone,
-        maskedPhone: maskPhone(data.user.phone),
-      };
-      setAuthSession({ userId: user.id, accessToken: data.accessToken, refreshToken: data.refreshToken });
-      await tauriBridge.saveTokens({
-        userId: user.id,
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken,
-      });
-      return { user, accessToken: data.accessToken };
+      return persistLiveAuth(data);
     }
-
-    if (password.length < 8) {
-      throw new Error('手机号或密码错误（密码至少 8 位）');
-    }
-    const state = loadSandboxState();
-    const user = formatAuthPhone(phone);
-    saveSandboxState({ ...state, user });
-    await tauriBridge.saveTokens({
-      userId: user.id,
-      accessToken: 'demo-access-token',
-      refreshToken: 'demo-refresh-token',
-    });
-    return { user, accessToken: 'demo-access-token' };
+    return (await loadSandboxApi()).login(phone, password);
   },
 
   async register(phone: string, smsCode: string, password: string): Promise<{ user: UserProfile; accessToken: string }> {
@@ -243,38 +235,9 @@ export const apiClient = {
           appVersion: APP_VERSION,
         }),
       });
-      const user: UserProfile = {
-        id: data.user.id,
-        phone: data.user.phone,
-        maskedPhone: maskPhone(data.user.phone),
-      };
-      setAuthSession({ userId: user.id, accessToken: data.accessToken, refreshToken: data.refreshToken });
-      await tauriBridge.saveTokens({
-        userId: user.id,
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken,
-      });
-      return { user, accessToken: data.accessToken };
+      return persistLiveAuth(data);
     }
-
-    if (smsCode.trim().length !== 6) {
-      throw new Error('请输入 6 位阿里云短信验证码');
-    }
-    const state = loadSandboxState();
-    const user = formatAuthPhone(phone);
-    const next = {
-      ...state,
-      user,
-      quota: { availableQuota: 0, frozenQuota: 0, totalGenerated: 0 },
-      ledger: [],
-    };
-    saveSandboxState(next);
-    await tauriBridge.saveTokens({
-      userId: user.id,
-      accessToken: 'demo-access-token',
-      refreshToken: 'demo-refresh-token',
-    });
-    return { user, accessToken: 'demo-access-token' };
+    return (await loadSandboxApi()).register(phone, smsCode, password);
   },
 
   async resetPassword(phone: string, smsCode: string, newPassword: string): Promise<void> {
@@ -285,9 +248,7 @@ export const apiClient = {
       });
       return;
     }
-    if (smsCode.trim().length !== 6) {
-      throw new Error('请输入 6 位短信验证码');
-    }
+    return (await loadSandboxApi()).resetPassword(phone, smsCode, newPassword);
   },
 
   async changePassword(oldPassword: string, newPassword: string): Promise<void> {
@@ -298,9 +259,7 @@ export const apiClient = {
       });
       return;
     }
-    if (!oldPassword || oldPassword === newPassword) {
-      throw new Error('新密码不能与原密码相同');
-    }
+    return (await loadSandboxApi()).changePassword(oldPassword, newPassword);
   },
 
   async logout(): Promise<void> {
@@ -311,10 +270,10 @@ export const apiClient = {
         // Ignore network errors on logout
       }
       setAuthSession(null);
+    } else {
+      await (await loadSandboxApi()).logout();
     }
     await tauriBridge.clearTokens();
-    const state = loadSandboxState();
-    saveSandboxState({ ...state, user: null });
   },
 
   async restoreSessionTokens(tokens: { userId: string; accessToken?: string | null; refreshToken: string }): Promise<void> {
@@ -335,12 +294,11 @@ export const apiClient = {
   }> {
     if (await isLiveBackendEnabled()) {
       const uid = getAuthSession().userId || 'current';
-      const [quota, ledgerPage, projPage, annRes, groupRes, updateInfo] = await Promise.all([
-        apiRequest<QuotaSummary>('/api/v1/quota/summary'),
-        apiRequest<{ items: BackendLedgerEntry[] }>('/api/v1/quota/ledger?page=1&pageSize=50'),
+      const [snap, projPage, annRes, groupRes, updateInfo] = await Promise.all([
+        fetchLiveQuotaSnapshot(),
         apiRequest<{ items: BackendProjectListItem[] }>('/api/v1/projects?page=1&pageSize=50'),
-        apiRequest<{ items: BackendAnnouncement[] }>('/api/v1/announcements'),
-        apiRequest<{ items: BackendSupportGroup[] }>('/api/v1/support-groups'),
+        apiRequest<{ items: AnnouncementItem[] }>('/api/v1/announcements'),
+        apiRequest<{ items: SupportGroupItem[] }>('/api/v1/support-groups'),
         this.checkUpdates(),
       ]);
 
@@ -354,29 +312,21 @@ export const apiClient = {
       );
 
       return {
-        quota,
-        ledger: (ledgerPage.items ?? []).map(fromBackendLedgerEntry),
+        quota: snap.quota,
+        ledger: snap.ledger,
         projects,
-        announcements: (annRes.items ?? []).map(fromBackendAnnouncement),
-        supportGroups: (groupRes.items ?? []).map(fromBackendSupportGroup),
+        announcements: annRes.items ?? [],
+        supportGroups: groupRes.items ?? [],
         updateInfo,
       };
     }
 
-    const state = loadSandboxState();
-    return {
-      quota: state.quota,
-      ledger: state.ledger,
-      projects: state.projects,
-      announcements: state.announcements,
-      supportGroups: state.supportGroups,
-      updateInfo: state.updateInfo,
-    };
+    return (await loadSandboxApi()).getBootstrapData();
   },
 
   async getProjectDetail(projectId: string): Promise<ProjectRecord | null> {
     if (!(await isLiveBackendEnabled())) {
-      return loadSandboxState().projects.find((p) => p.id === projectId) ?? null;
+      return (await loadSandboxApi()).getProjectDetail(projectId);
     }
     const uid = getAuthSession().userId || 'current';
     const detail = await apiRequest<BackendProjectDetail>(`/api/v1/projects/${projectId}`);
@@ -399,21 +349,10 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify({ code, deviceId: 'desktop-main' }),
       });
-      const [quota, ledgerPage] = await Promise.all([
-        apiRequest<QuotaSummary>('/api/v1/quota/summary'),
-        apiRequest<{ items: BackendLedgerEntry[] }>('/api/v1/quota/ledger?page=1&pageSize=50'),
-      ]);
-      return {
-        result,
-        quota,
-        ledger: (ledgerPage.items ?? []).map(fromBackendLedgerEntry),
-      };
+      const snap = await fetchLiveQuotaSnapshot();
+      return { result, quota: snap.quota, ledger: snap.ledger };
     }
-
-    const state = loadSandboxState();
-    const { next, result } = sandboxRedeemCode(state, code);
-    saveSandboxState(next);
-    return { result, quota: next.quota, ledger: next.ledger };
+    return (await loadSandboxApi()).redeemCode(code);
   },
 
   async analyzeProject(project: ProjectRecord): Promise<{ analysis: OzonAnalysisResult; project: ProjectRecord }> {
@@ -429,12 +368,7 @@ export const apiClient = {
       const analysis = fromBackendBriefCache(brief, count)!;
       return { analysis, project: { ...synced, analysis } };
     }
-
-    const state = loadSandboxState();
-    const { next, analysis } = sandboxAnalyzeProject(state, project);
-    saveSandboxState(next);
-    const updated = next.projects.find((p) => p.id === project.id) ?? { ...project, analysis };
-    return { analysis, project: updated };
+    return (await loadSandboxApi()).analyzeProject(project);
   },
 
   async startGenerationRun(project: ProjectRecord): Promise<{
@@ -450,94 +384,10 @@ export const apiClient = {
       });
       assertSanitizedPayload(run);
       const updatedProject = applyBackendRunDTO(synced, run);
-      const [quota, ledgerPage] = await Promise.all([
-        apiRequest<QuotaSummary>('/api/v1/quota/summary'),
-        apiRequest<{ items: BackendLedgerEntry[] }>('/api/v1/quota/ledger?page=1&pageSize=50'),
-      ]);
-      return {
-        project: updatedProject,
-        quota,
-        ledger: (ledgerPage.items ?? []).map(fromBackendLedgerEntry),
-      };
+      const snap = await fetchLiveQuotaSnapshot();
+      return { project: updatedProject, quota: snap.quota, ledger: snap.ledger };
     }
-
-    const state = loadSandboxState();
-    const required = project.heroCount + project.detailCount;
-    if (state.quota.availableQuota <= 0) {
-      throw new Error('ZERO_QUOTA_BLOCKED: 当前可用额度为 0，请先输入兑换码激活额度');
-    }
-    if (state.quota.availableQuota < required) {
-      throw new Error(`QUOTA_INSUFFICIENT: 当前可用 ${state.quota.availableQuota} 张，本次需冻结 ${required} 张`);
-    }
-
-    const plannedSections = buildPlannedSections(project);
-    const needsWaitingInput =
-      project.userDirection.includes('标注') && !project.ozonProduct.specifications.trim();
-
-    const reserveEntry: QuotaLedgerItem = {
-      id: `led-res-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      changeType: 'reserve',
-      deltaAvailable: -required,
-      deltaFrozen: required,
-      balanceAfter: state.quota.availableQuota - required,
-      description: `生图预占冻结（${required}张）`,
-      projectName: project.name,
-    };
-
-    const updatedProject: ProjectRecord = {
-      ...project,
-      runId: `run-${Date.now()}`,
-      runStatus: needsWaitingInput
-        ? 'WAITING_INPUT'
-        : project.advancedMode
-          ? 'WAITING_PROMPTS'
-          : 'RUNNING',
-      waitingQuestion: needsWaitingInput
-        ? {
-            id: 'q-missing-spec',
-            promptText: '您要求标注具体参数，但规格资料中未提供准确数值，请补充真实参数或选择按现有信息继续（不编造参数）。',
-            placeholder: '例如：保温时长 12 小时 / 材质 304 不锈钢',
-          }
-        : null,
-      sections: plannedSections.map((s) => ({
-        ...s,
-        status: !needsWaitingInput && !project.advancedMode ? 'generating' : 'pending',
-      })),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const nextQuota: QuotaSummary = {
-      availableQuota: state.quota.availableQuota - required,
-      frozenQuota: state.quota.frozenQuota + required,
-      totalGenerated: state.quota.totalGenerated,
-    };
-
-    const exists = state.projects.some((p) => p.id === project.id);
-    const projects = exists
-      ? state.projects.map((p) => (p.id === project.id ? updatedProject : p))
-      : [updatedProject, ...state.projects];
-
-    const next = {
-      ...state,
-      quota: nextQuota,
-      ledger: [reserveEntry, ...state.ledger],
-      projects,
-    };
-    saveSandboxState(next);
-
-    await tauriBridge.projectMirrorUpsert({
-      projectId: updatedProject.id,
-      userId: updatedProject.userId,
-      name: updatedProject.name,
-      heroCount: updatedProject.heroCount,
-      detailCount: updatedProject.detailCount,
-      coverAssetId: updatedProject.sections[0]?.currentAssetId ?? null,
-      cloudExpiresAt: Math.floor(new Date(updatedProject.expiresAt).getTime() / 1000),
-      syncedAt: Math.floor(Date.now() / 1000),
-    });
-
-    return { project: updatedProject, quota: next.quota, ledger: next.ledger };
+    return (await loadSandboxApi()).startGenerationRun(project);
   },
 
   subscribeRunEvents(
@@ -601,14 +451,9 @@ export const apiClient = {
 
   async getQuotaSnapshot(): Promise<{ quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
     if (await isLiveBackendEnabled()) {
-      const [quota, ledgerPage] = await Promise.all([
-        apiRequest<QuotaSummary>('/api/v1/quota/summary'),
-        apiRequest<{ items: BackendLedgerEntry[] }>('/api/v1/quota/ledger?page=1&pageSize=50'),
-      ]);
-      return { quota, ledger: (ledgerPage.items ?? []).map(fromBackendLedgerEntry) };
+      return fetchLiveQuotaSnapshot();
     }
-    const s = loadSandboxState();
-    return { quota: s.quota, ledger: s.ledger };
+    return (await loadSandboxApi()).getQuotaSnapshot();
   },
 
   async getRun(projectId: string, runId: string): Promise<BackendRunDTO> {
@@ -625,7 +470,7 @@ export const apiClient = {
     project: ProjectRecord,
     payload: { answer?: string; skip?: boolean },
   ): Promise<ProjectRecord> {
-    if (await isLiveBackendEnabled() && project.runId) {
+    if ((await isLiveBackendEnabled()) && project.runId) {
       const run = await apiRequest<BackendRunDTO>(`/api/v1/runs/${project.runId}/answers`, {
         method: 'POST',
         body: JSON.stringify({ answer: payload.answer || '', skip: Boolean(payload.skip) }),
@@ -633,35 +478,14 @@ export const apiClient = {
       assertSanitizedPayload(run);
       return applyBackendRunDTO(project, run);
     }
-
-    const state = loadSandboxState();
-    const target = state.projects.find((p) => p.id === project.id) ?? project;
-    const extraSpec = payload.answer?.trim()
-      ? `${target.ozonProduct.specifications}\n${payload.answer.trim()}`.trim()
-      : target.ozonProduct.specifications;
-
-    const updated: ProjectRecord = {
-      ...target,
-      ozonProduct: { ...target.ozonProduct, specifications: extraSpec },
-      waitingQuestion: null,
-      runStatus: target.advancedMode ? 'WAITING_PROMPTS' : 'RUNNING',
-      sections: target.sections.map((s) => ({
-        ...s,
-        status: target.advancedMode ? 'pending' : 'generating',
-      })),
-    };
-    saveSandboxState({
-      ...state,
-      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
-    });
-    return updated;
+    return (await loadSandboxApi()).submitWaitingAnswer(project, payload);
   },
 
   async confirmAdvancedCopy(
     project: ProjectRecord,
     edits: Array<{ sectionId: string; editableCopy: string; userOverrideNote: string }>,
   ): Promise<ProjectRecord> {
-    if (await isLiveBackendEnabled() && project.runId) {
+    if ((await isLiveBackendEnabled()) && project.runId) {
       const run = await apiRequest<BackendRunDTO>(`/api/v1/runs/${project.runId}/confirm-copy`, {
         method: 'POST',
         body: JSON.stringify({ pages: edits }),
@@ -669,30 +493,7 @@ export const apiClient = {
       assertSanitizedPayload(run);
       return applyBackendRunDTO(project, run);
     }
-
-    const state = loadSandboxState();
-    const target = state.projects.find((p) => p.id === project.id) ?? project;
-    const editMap = new Map(edits.map((e) => [e.sectionId, e]));
-    const updated: ProjectRecord = {
-      ...target,
-      runStatus: 'RUNNING',
-      sections: target.sections.map((s) => {
-        const patch = editMap.get(s.id);
-        return {
-          ...s,
-          editableCopy: patch ? patch.editableCopy : s.editableCopy,
-          userOverrideNote: patch ? patch.userOverrideNote : s.userOverrideNote,
-          status: 'generating',
-        };
-      }),
-      updatedAt: new Date().toISOString(),
-    };
-
-    saveSandboxState({
-      ...state,
-      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
-    });
-    return updated;
+    return (await loadSandboxApi()).confirmAdvancedCopy(project, edits);
   },
 
   async completeSectionSlot(
@@ -700,139 +501,11 @@ export const apiClient = {
     sectionId: string,
     simulateFail = false,
   ): Promise<{ project: ProjectRecord; quota: QuotaSummary; ledger: QuotaLedgerItem[] }> {
-    const state = loadSandboxState();
-    const target = state.projects.find((p) => p.id === projectId);
-    if (!target) throw new Error('作品不存在');
-
-    let newQuota = { ...state.quota };
-    let newLedger = [...state.ledger];
-
-    const sections = target.sections.map((s) => {
-      if (s.id !== sectionId) return s;
-      if (simulateFail) {
-        if (newQuota.frozenQuota > 0) {
-          newQuota = {
-            ...newQuota,
-            frozenQuota: newQuota.frozenQuota - 1,
-            availableQuota: newQuota.availableQuota + 1,
-          };
-          newLedger = [
-            {
-              id: `led-rel-${Date.now()}`,
-              createdAt: new Date().toISOString(),
-              changeType: 'release',
-              deltaAvailable: 1,
-              deltaFrozen: -1,
-              balanceAfter: newQuota.availableQuota,
-              description: '单张生图失败退还冻结额度（未扣费）',
-              projectName: target.name,
-              imageIndex: s.orderIndex + 1,
-            },
-            ...newLedger,
-          ];
-        }
-        return {
-          ...s,
-          status: 'failed' as const,
-          failureReason: '上游生图通道超时响应，系统已拦截异常',
-          errorNoCharge: true,
-        };
-      }
-
-      const nextVer = s.versions.length + 1;
-      const lines = s.editableCopy.split('\n');
-      const imgUrl = makeSvgDataUri(
-        lines[0] || target.name.toUpperCase(),
-        lines[1] || 'Официальный стандарт качества Ozon',
-        s.imageRole === 'catalog_main' ? 'ГЛАВНОЕ ФОТО' : `КАДР ${s.orderIndex + 1}`,
-        s.orderIndex % 2 === 0
-          ? { bg1: '#EFF4FB', bg2: '#D8E6FB', accent: '#1A73E8' }
-          : { bg1: '#F4F7FB', bg2: '#E1EFE6', accent: '#137333' },
-      );
-      const assetId = `ast-${s.id}-v${nextVer}-${Date.now()}`;
-      const version = {
-        assetId,
-        versionNumber: nextVer,
-        imageUrl: imgUrl,
-        isCached: true,
-        width: 900,
-        height: 1200,
-        ratioValid: true,
-        createdAt: new Date().toISOString(),
-      };
-
-      if (newQuota.frozenQuota > 0) {
-        newQuota = {
-          ...newQuota,
-          frozenQuota: newQuota.frozenQuota - 1,
-          totalGenerated: newQuota.totalGenerated + 1,
-        };
-        newLedger = [
-          {
-            id: `led-ded-${Date.now()}`,
-            createdAt: new Date().toISOString(),
-            changeType: 'deduct',
-            deltaAvailable: 0,
-            deltaFrozen: -1,
-            balanceAfter: newQuota.availableQuota,
-            description: '成图落盘 S3 并缓存成功扣费',
-            projectName: target.name,
-            imageIndex: s.orderIndex + 1,
-          },
-          ...newLedger,
-        ];
-      }
-
-      return {
-        ...s,
-        status: 'ready' as const,
-        failureReason: undefined,
-        errorNoCharge: false,
-        currentAssetId: assetId,
-        versions: [...s.versions, version],
-      };
-    });
-
-    const stillGenerating = sections.some((s) => s.status === 'generating' || s.status === 'pending');
-    const hasFailed = sections.some((s) => s.status === 'failed');
-    const updated: ProjectRecord = {
-      ...target,
-      sections,
-      coverImageUrl: sections[0]?.versions.at(-1)?.imageUrl ?? target.coverImageUrl,
-      isCachedLocally: true,
-      cachedBytes: sections.filter((s) => s.versions.length > 0).length * 1_450_000,
-      runStatus: stillGenerating ? 'RUNNING' : hasFailed ? 'PARTIAL' : 'COMPLETED',
-      updatedAt: new Date().toISOString(),
-    };
-
-    const next = {
-      ...state,
-      quota: newQuota,
-      ledger: newLedger,
-      projects: state.projects.map((p) => (p.id === projectId ? updated : p)),
-    };
-    saveSandboxState(next);
-    return { project: updated, quota: newQuota, ledger: newLedger };
+    return (await loadSandboxApi()).completeSectionSlot(projectId, sectionId, simulateFail);
   },
 
   async advanceQueuedSectionSlot(projectId: string, sectionId: string): Promise<ProjectRecord | null> {
-    const state = loadSandboxState();
-    const target = state.projects.find((p) => p.id === projectId);
-    if (!target) return null;
-    const updated: ProjectRecord = {
-      ...target,
-      sections: target.sections.map((s) =>
-        s.id === sectionId && s.status === 'queued'
-          ? { ...s, status: 'generating' as const, queuePosition: undefined }
-          : s,
-      ),
-      updatedAt: new Date().toISOString(),
-    };
-    saveSandboxState({
-      ...state,
-      projects: state.projects.map((p) => (p.id === projectId ? updated : p)),
-    });
-    return updated;
+    return (await loadSandboxApi()).advanceQueuedSectionSlot(projectId, sectionId);
   },
 
   async regenerateSection(
@@ -849,67 +522,10 @@ export const apiClient = {
       });
       assertSanitizedPayload(run);
       const updatedProject = applyBackendRunDTO(project, run);
-      const snap = await this.getQuotaSnapshot();
+      const snap = await fetchLiveQuotaSnapshot();
       return { project: updatedProject, quota: snap.quota, ledger: snap.ledger };
     }
-
-    const state = loadSandboxState();
-    const target = state.projects.find((p) => p.id === project.id) ?? project;
-    if (Date.now() >= new Date(target.expiresAt).getTime()) {
-      throw new Error('PROJECT_READONLY_EXPIRED: 作品已超过 7 天保留期，已转为只读模式');
-    }
-    if (state.quota.availableQuota < 1) {
-      throw new Error('ZERO_QUOTA_BLOCKED: 可用额度不足 1 张，请先使用兑换码激活');
-    }
-
-    const nextQuota: QuotaSummary = {
-      availableQuota: state.quota.availableQuota - 1,
-      frozenQuota: state.quota.frozenQuota + 1,
-      totalGenerated: state.quota.totalGenerated,
-    };
-
-    const reserveItem: QuotaLedgerItem = {
-      id: `led-edit-res-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      changeType: 'reserve',
-      deltaAvailable: -1,
-      deltaFrozen: 1,
-      balanceAfter: nextQuota.availableQuota,
-      description:
-        mode === 'recompose'
-          ? '主图换构图预占 1 额度'
-          : mode === 'repaint'
-            ? `局部修改预占 1 额度 (${instruction?.slice(0, 16) || '微调'})`
-            : '原方案重新生成预占 1 额度',
-      projectName: target.name,
-    };
-
-    const queuedCount = target.sections.filter((s) => s.status === 'queued' || s.status === 'generating').length;
-    const updated: ProjectRecord = {
-      ...target,
-      sections: target.sections.map((s) =>
-        s.id === sectionId
-          ? {
-              ...s,
-              status: 'queued' as const,
-              activeRunId: `sandbox-refine-${sectionId}-${Date.now()}`,
-              queuePosition: queuedCount + 1,
-              userOverrideNote: instruction || s.userOverrideNote,
-              failureReason: undefined,
-            }
-          : s,
-      ),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const next = {
-      ...state,
-      quota: nextQuota,
-      ledger: [reserveItem, ...state.ledger],
-      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
-    };
-    saveSandboxState(next);
-    return { project: updated, quota: nextQuota, ledger: next.ledger };
+    return (await loadSandboxApi()).regenerateSection(project, sectionId, mode, instruction);
   },
 
   async activateVersion(project: ProjectRecord, sectionId: string, assetId: string): Promise<ProjectRecord> {
@@ -923,18 +539,7 @@ export const apiClient = {
         sections: project.sections.map((s) => (s.id === sectionId ? { ...s, currentAssetId: assetId } : s)),
       };
     }
-
-    const state = loadSandboxState();
-    const target = state.projects.find((p) => p.id === project.id) ?? project;
-    const updated: ProjectRecord = {
-      ...target,
-      sections: target.sections.map((s) => (s.id === sectionId ? { ...s, currentAssetId: assetId } : s)),
-    };
-    saveSandboxState({
-      ...state,
-      projects: state.projects.map((p) => (p.id === project.id ? updated : p)),
-    });
-    return updated;
+    return (await loadSandboxApi()).activateVersion(project, sectionId, assetId);
   },
 
   async cloneProject(projectId: string): Promise<ProjectRecord | null> {
@@ -951,34 +556,18 @@ export const apiClient = {
     if (await isLiveBackendEnabled()) {
       await apiRequest(`/api/v1/projects/${projectId}`, { method: 'DELETE' });
       const uid = getAuthSession().userId;
-      if (uid) await tauriBridge.projectMirrorDelete(uid, projectId);
       const projPage = await apiRequest<{ items: BackendProjectListItem[] }>('/api/v1/projects?page=1&pageSize=50');
       return (projPage.items ?? []).map((item) => fromBackendProjectListItem(item, uid || 'current'));
     }
-
-    const state = loadSandboxState();
-    const projects = state.projects.filter((p) => p.id !== projectId);
-    saveSandboxState({ ...state, projects });
-    if (state.user) {
-      await tauriBridge.projectMirrorDelete(state.user.id, projectId);
-    }
-    return projects;
+    return (await loadSandboxApi()).deleteProjectCloud(projectId);
   },
 
   async refreshSupportGroups(): Promise<SupportGroupItem[]> {
     if (await isLiveBackendEnabled()) {
-      const res = await apiRequest<{ items: BackendSupportGroup[] }>('/api/v1/support-groups');
-      return (res.items ?? []).map(fromBackendSupportGroup);
+      const res = await apiRequest<{ items: SupportGroupItem[] }>('/api/v1/support-groups');
+      return res.items ?? [];
     }
-
-    const state = loadSandboxState();
-    const refreshed = state.supportGroups.map((g) => ({
-      ...g,
-      qrPublicUrl: `${g.qrPublicUrl.split('?')[0]}?t=${Date.now()}`,
-      updatedAt: new Date().toISOString(),
-    }));
-    saveSandboxState({ ...state, supportGroups: refreshed });
-    return refreshed;
+    return (await loadSandboxApi()).refreshSupportGroups();
   },
 
   async checkUpdates(): Promise<AppUpdateInfo> {

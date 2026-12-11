@@ -60,11 +60,6 @@ func (s *Service) ensureUserActiveRunQuota(ctx context.Context, userID string) e
 }
 
 func (s *Service) initCreateRun(ctx context.Context, p *ProjectRow, runID, idemKey string, required int) (RunRow, error) {
-	templates, err := s.repo.LoadPromptTemplates(ctx)
-	if err != nil {
-		return RunRow{}, err
-	}
-	rules := CompileOzonRules(templates, p.OzonProduct.Composition != nil)
 	history, err := s.repo.FindRecentCompleteStoryboards(ctx, p.UserID, p.IdentityHash, 5)
 	if err != nil {
 		return RunRow{}, err
@@ -73,7 +68,7 @@ func (s *Service) initCreateRun(ctx context.Context, p *ProjectRow, runID, idemK
 	if err != nil {
 		return RunRow{}, err
 	}
-	ozCtx, err := buildInitialOzonContext(p, assets, &rules, history)
+	ozCtx, err := buildInitialOzonContext(p, assets, history)
 	if err != nil {
 		return RunRow{}, err
 	}
@@ -82,7 +77,7 @@ func (s *Service) initCreateRun(ctx context.Context, p *ProjectRow, runID, idemK
 		ID: runID, ProjectID: p.ID, UserID: p.UserID, IdempotencyKey: idemKey,
 		RunType: domain.RunTypeCreate, Priority: RunPriorityNormal,
 		Status: domain.RunStatusPending, Stage: "QUEUED",
-		RuleVersion: OzonRuleVersion, FrozenRules: rules, ReservedQuota: required,
+		RuleVersion: OzonRuleVersion, ReservedQuota: required,
 		Checkpoint: RunCheckpoint{WorkflowVersion: 4, Ozon: &ozCtx},
 		CreatedAt:  now, UpdatedAt: now,
 	}
@@ -92,7 +87,7 @@ func (s *Service) initCreateRun(ctx context.Context, p *ProjectRow, runID, idemK
 	return run, nil
 }
 
-func buildInitialOzonContext(p *ProjectRow, assets []AssetRow, rules *OzonRuleSnapshot, history []HistoryStoryboard) (OzonContext, error) {
+func buildInitialOzonContext(p *ProjectRow, assets []AssetRow, history []HistoryStoryboard) (OzonContext, error) {
 	orderedIDs := collectOrderedSourceIDs(assets)
 	if len(orderedIDs) == 0 {
 		return OzonContext{}, domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "please upload at least one source image")
@@ -101,7 +96,7 @@ func buildInitialOzonContext(p *ProjectRow, assets []AssetRow, rules *OzonRuleSn
 		Version: OzonRuleVersion, Product: p.OzonProduct, AnchorAssetID: orderedIDs[0],
 		IdentityHash: p.IdentityHash, VariationID: uuid.NewString(), SourceAssetIDs: orderedIDs,
 		Quantity: ResolveSaleQuantity(p.OzonProduct), ReferenceOverrides: p.OzonReferences,
-		Rules: rules, History: history,
+		History: history,
 	}
 	if p.BriefCache != nil && p.BriefCache.OzonAnalysis != nil {
 		if validated, err := ValidateOzonAnalysis(*p.BriefCache.OzonAnalysis, ctx); err == nil {

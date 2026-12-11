@@ -20,7 +20,6 @@ type ProjectRow struct {
 	AdvancedMode   bool
 	IdentityHash   string
 	BriefCache     *BriefCacheDTO
-	BriefSignature string
 	ReanalyzeCount int
 	ClonedFromID   *string
 	ExpiresAt      time.Time
@@ -59,7 +58,6 @@ type AssetRow struct {
 	Kind          string
 	SortOrder     int
 	VersionNumber int
-	IsActive      bool
 	FileName      string
 	ObjectKey     string
 	ETag          string
@@ -74,15 +72,14 @@ type AssetRow struct {
 	CreatedAt     time.Time
 }
 
-// InternalPromptRow mirrors section_internal_prompts (server-internal ONLY).
+// InternalPromptRow is stored inside project_sections.internal_prompt (server-internal ONLY).
 type InternalPromptRow struct {
-	SectionID         string
-	RunID             string
-	StoryboardPrompt  string
-	DispatchedPrompt  string
-	ReferenceView     *OzonReferenceSelection
-	RecompositionMeta map[string]any
-	UpdatedAt         time.Time
+	SectionID        string                  `json:"-"`
+	RunID            string                  `json:"runId"`
+	StoryboardPrompt string                  `json:"storyboardPrompt"`
+	DispatchedPrompt string                  `json:"dispatchedPrompt"`
+	ReferenceView    *OzonReferenceSelection `json:"referenceView,omitempty"`
+	UpdatedAt        time.Time               `json:"updatedAt"`
 }
 
 // SectionImageProgress tracks per-section execution state inside generation_runs.checkpoint.

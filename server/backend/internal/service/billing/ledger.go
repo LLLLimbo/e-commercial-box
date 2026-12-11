@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
 // GetQuotaSummary returns available, frozen, and cumulative generated counts for a user.
@@ -26,7 +28,7 @@ func (s *Service) GetQuotaSummary(ctx context.Context, userID string) (QuotaSumm
 
 // ListLedger returns paginated immutable quota ledger entries for a user.
 func (s *Service) ListLedger(ctx context.Context, userID string, page, pageSize int) (LedgerPage, error) {
-	page, pageSize, offset := normalizePaging(page, pageSize)
+	page, pageSize, offset := pg.NormalizePaging(page, pageSize, 200)
 	var total int64
 	if err := s.db.Pool().QueryRow(ctx, `SELECT count(*) FROM quota_ledger WHERE user_id = $1`, userID).Scan(&total); err != nil {
 		return LedgerPage{}, err
@@ -69,9 +71,9 @@ func (s *Service) Reserve(ctx context.Context, req ReserveRequest) (LedgerEntryR
 		changeType:     domain.QuotaChangeReserve,
 		deltaAvail:     -req.Amount,
 		deltaFrozen:    req.Amount,
-		refType:        defaultString(req.RefType, "generation_run"),
+		refType:        cmp.Or(strings.TrimSpace(req.RefType), "generation_run"),
 		refID:          req.RefID,
-		description:    defaultString(req.Description, fmt.Sprintf("预占冻结 %d 额度", req.Amount)),
+		description:    cmp.Or(strings.TrimSpace(req.Description), fmt.Sprintf("预占冻结 %d 额度", req.Amount)),
 	})
 }
 
@@ -91,9 +93,9 @@ func (s *Service) CommitAfterS3(ctx context.Context, req CommitRequest) (LedgerE
 		deltaAvail:     0,
 		deltaFrozen:    -amt,
 		deltaGenerated: amt,
-		refType:        defaultString(req.RefType, "asset"),
+		refType:        cmp.Or(strings.TrimSpace(req.RefType), "asset"),
 		refID:          req.RefID,
-		description:    defaultString(req.Description, fmt.Sprintf("成图落盘 S3 实扣 %d 额度", amt)),
+		description:    cmp.Or(strings.TrimSpace(req.Description), fmt.Sprintf("成图落盘 S3 实扣 %d 额度", amt)),
 	})
 }
 
@@ -108,9 +110,9 @@ func (s *Service) Release(ctx context.Context, req ReleaseRequest) (LedgerEntryR
 		changeType:     domain.QuotaChangeRelease,
 		deltaAvail:     req.Amount,
 		deltaFrozen:    -req.Amount,
-		refType:        defaultString(req.RefType, "generation_run"),
+		refType:        cmp.Or(strings.TrimSpace(req.RefType), "generation_run"),
 		refID:          req.RefID,
-		description:    defaultString(req.Description, fmt.Sprintf("失败释放 %d 冻结额度", req.Amount)),
+		description:    cmp.Or(strings.TrimSpace(req.Description), fmt.Sprintf("失败释放 %d 冻结额度", req.Amount)),
 	})
 }
 

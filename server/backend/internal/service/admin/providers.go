@@ -10,15 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/secretbox"
 )
 
-// ListProviders returns AI providers with redacted API keys.
+const selectAdminProviderCols = `
+	id::text, name, pool_type, protocol, base_url, api_key_encrypted, model_id,
+	extra_config::text, priority, weight, max_concurrency, enabled, created_at, updated_at`
+
+// ListProviders returns AI providers with redacted API keys and runtime circuit/health metrics.
 func (s *Service) ListProviders(ctx context.Context, poolType string) ([]ProviderItem, error) {
-	query := `
-		SELECT id::text, name, pool_type, protocol, base_url, api_key_encrypted, model_id,
-		       extra_config::text, priority, weight, max_concurrency, enabled, circuit_state,
-		       circuit_open_until, created_at, updated_at
-		FROM ai_providers`
+	query := `SELECT ` + selectAdminProviderCols + ` FROM ai_providers`
 	var args []any
 	if pt := strings.TrimSpace(poolType); pt != "" {
 		query += ` WHERE pool_type = $1`
@@ -48,7 +49,7 @@ func (s *Service) CreateProvider(ctx context.Context, adminID string, req Create
 	if err := validateProviderCreate(req); err != nil {
 		return ProviderItem{}, err
 	}
-	encrypted, err := EncryptAPIKey(s.aesKey, strings.TrimSpace(req.APIKey))
+	encrypted, err := secretbox.Encrypt(s.aesKey, strings.TrimSpace(req.APIKey))
 	if err != nil {
 		return ProviderItem{}, err
 	}
@@ -61,10 +62,11 @@ func (s *Service) CreateProvider(ctx context.Context, adminID string, req Create
 	var item ProviderItem
 	err = s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `
-			INSERT INTO ai_providers (name, pool_type, protocol, base_url, api_key_encrypted, model_id, extra_config, priority, weight, max_concurrency, enabled, circuit_state, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, 'CLOSED', $12, $12)
-			RETURNING id::text, name, pool_type, protocol, base_url, api_key_encrypted, model_id, extra_config::text, priority, weight, max_concurrency, enabled, circuit_state, circuit_open_until, created_at, updated_at
-		`, strings.TrimSpace(req.Name), string(req.PoolType), string(req.Protocol), strings.TrimSpace(req.BaseURL), encrypted, strings.TrimSpace(req.ModelID), string(extraJSON), req.Priority, weight, maxConc, enabled, now)
+			INSERT INTO ai_providers (name, pool_type, protocol, base_url, api_key_encrypted, model_id, extra_config, priority, weight, max_concurrency, enabled, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $12)
+			RETURNING `+selectAdminProviderCols,
+			strings.TrimSpace(req.Name), string(req.PoolType), string(req.Protocol), strings.TrimSpace(req.BaseURL), encrypted, strings.TrimSpace(req.ModelID), string(extraJSON), req.Priority, weight, maxConc, enabled, now,
+		)
 		var scanErr error
 		item, scanErr = s.scanProviderRow(row)
 		if scanErr != nil {
@@ -77,17 +79,10 @@ func (s *Service) CreateProvider(ctx context.Context, adminID string, req Create
 	return item, err
 }
 
-// DeleteProvider removes an unused provider node or returns conflict if call logs exist.
+// DeleteProvider removes a provider node and records an audit log.
 func (s *Service) DeleteProvider(ctx context.Context, adminID, id string) error {
 	now := s.now()
 	return s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		var hasLogs bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM provider_call_logs WHERE provider_id = $1)`, id).Scan(&hasLogs); err != nil {
-			return err
-		}
-		if hasLogs {
-			return domain.NewError(domain.CodeConflict, http.StatusConflict, "provider has call logs; disable it instead of deleting")
-		}
 		tag, err := tx.Exec(ctx, `DELETE FROM ai_providers WHERE id = $1`, id)
 		if err != nil {
 			return err
@@ -99,17 +94,16 @@ func (s *Service) DeleteProvider(ctx context.Context, adminID, id string) error 
 	})
 }
 
-// ResetProviderCircuit resets circuit_state to CLOSED and clears circuit_open_until.
+// ResetProviderCircuit resets the in-memory circuit breaker for a provider to CLOSED.
 func (s *Service) ResetProviderCircuit(ctx context.Context, adminID, id string) (ProviderItem, error) {
 	var item ProviderItem
 	now := s.now()
 	err := s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `
-			UPDATE ai_providers
-			SET circuit_state = 'CLOSED', circuit_open_until = NULL, updated_at = $1
-			WHERE id = $2
-			RETURNING id::text, name, pool_type, protocol, base_url, api_key_encrypted, model_id, extra_config::text, priority, weight, max_concurrency, enabled, circuit_state, circuit_open_until, created_at, updated_at
-		`, now, id)
+			UPDATE ai_providers SET updated_at = $1 WHERE id = $2
+			RETURNING `+selectAdminProviderCols,
+			now, id,
+		)
 		var scanErr error
 		item, scanErr = s.scanProviderRow(row)
 		if errors.Is(scanErr, pgx.ErrNoRows) {
@@ -122,7 +116,15 @@ func (s *Service) ResetProviderCircuit(ctx context.Context, adminID, id string) 
 			"circuitState": "CLOSED",
 		})
 	})
-	return item, err
+	if err != nil {
+		return ProviderItem{}, err
+	}
+	if s.metrics != nil {
+		s.metrics.ResetProviderCircuit(id)
+	}
+	item.CircuitState = domain.CircuitClosed
+	item.CircuitOpenUntil = nil
+	return item, nil
 }
 
 func (s *Service) scanProviderRow(row pgx.Row) (ProviderItem, error) {
@@ -130,19 +132,24 @@ func (s *Service) scanProviderRow(row pgx.Row) (ProviderItem, error) {
 	var encKey, extraRaw string
 	err := row.Scan(
 		&item.ID, &item.Name, &item.PoolType, &item.Protocol, &item.BaseURL, &encKey, &item.ModelID,
-		&extraRaw, &item.Priority, &item.Weight, &item.MaxConcurrency, &item.Enabled, &item.CircuitState,
-		&item.CircuitOpenUntil, &item.CreatedAt, &item.UpdatedAt,
+		&extraRaw, &item.Priority, &item.Weight, &item.MaxConcurrency, &item.Enabled, &item.CreatedAt, &item.UpdatedAt,
 	)
 	if err != nil {
 		return ProviderItem{}, err
 	}
-	if plain, decErr := DecryptAPIKey(s.aesKey, encKey); decErr == nil {
-		item.APIKeyMasked = MaskAPIKey(plain)
+	if plain, decErr := secretbox.Decrypt(s.aesKey, encKey); decErr == nil {
+		item.APIKeyMasked = secretbox.Mask(plain)
 	} else {
 		item.APIKeyMasked = "****"
 	}
 	item.ExtraConfig = map[string]any{}
 	_ = json.Unmarshal([]byte(extraRaw), &item.ExtraConfig)
+	item.CircuitState = domain.CircuitClosed
+	item.SuccessRate = 100.0
+	if s.metrics != nil {
+		item.CircuitState, item.CircuitOpenUntil = s.metrics.GetProviderCircuit(item.ID)
+		item.P95LatencyMs, item.SuccessRate = s.metrics.GetProviderHealth24h(item.ID)
+	}
 	return item, nil
 }
 

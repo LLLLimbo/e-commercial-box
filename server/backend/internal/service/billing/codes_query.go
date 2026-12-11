@@ -4,18 +4,22 @@ import (
 	"context"
 	"strconv"
 	"strings"
+
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
 // ListBatchesPage returns paginated redemption batches with package metadata.
 func (s *Service) ListBatchesPage(ctx context.Context, page, pageSize int) (BatchPage, error) {
-	page, pageSize, offset := normalizePaging(page, pageSize)
+	page, pageSize, offset := pg.NormalizePaging(page, pageSize, 200)
 	var total int64
 	if err := s.db.Pool().QueryRow(ctx, `SELECT count(*) FROM redemption_batches`).Scan(&total); err != nil {
 		return BatchPage{}, err
 	}
 	rows, err := s.db.Pool().Query(ctx, `
 		SELECT b.id::text, b.package_id::text, p.name, p.quota_amount, b.batch_name, b.channel_tag,
-		       b.total_count, b.redeemed_count, b.code_expires_at, b.status, b.created_by::text, b.created_at
+		       b.total_count,
+		       COALESCE((SELECT count(*)::int FROM redemption_codes c WHERE c.batch_id = b.id AND c.status = 'redeemed'), 0),
+		       b.code_expires_at, b.status, b.created_by::text, b.created_at
 		FROM redemption_batches b
 		JOIN packages p ON p.id = b.package_id
 		ORDER BY b.created_at DESC
@@ -42,7 +46,7 @@ func (s *Service) ListBatchesPage(ctx context.Context, page, pageSize int) (Batc
 
 // ListCodes queries masked redemption codes across batches with optional filters.
 func (s *Service) ListCodes(ctx context.Context, q CodeQuery) (CodePage, error) {
-	page, pageSize, offset := normalizePaging(q.Page, q.PageSize)
+	page, pageSize, offset := pg.NormalizePaging(q.Page, q.PageSize, 200)
 	where, args := buildCodeFilter(q)
 
 	var total int64
@@ -53,11 +57,11 @@ func (s *Service) ListCodes(ctx context.Context, q CodeQuery) (CodePage, error) 
 
 	limitPos := len(args) + 1
 	query := `
-		SELECT c.id::text, c.batch_id::text, b.batch_name, c.package_id::text, p.name,
+		SELECT c.id::text, c.batch_id::text, b.batch_name, b.package_id::text, p.name,
 		       c.code_mask, c.status, c.redeemed_by::text, u.phone, c.redeemed_at, c.redeemed_device, c.created_at
 		FROM redemption_codes c
 		JOIN redemption_batches b ON b.id = c.batch_id
-		JOIN packages p ON p.id = c.package_id
+		JOIN packages p ON p.id = b.package_id
 		LEFT JOIN users u ON u.id = c.redeemed_by` + where + `
 		ORDER BY c.created_at DESC, c.id ASC
 		LIMIT $` + strconv.Itoa(limitPos) + ` OFFSET $` + strconv.Itoa(limitPos+1)

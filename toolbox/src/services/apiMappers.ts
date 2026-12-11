@@ -1,20 +1,14 @@
 import type {
   AnalysisFact,
-  AnnouncementItem,
-  AnnouncementLevel,
-  AnnouncementDisplayMode,
   AppUpdateInfo,
   LocalReferenceImage,
   OzonAnalysisResult,
   OzonProduct,
   ProjectRecord,
   ProjectSection,
-  QuotaChangeType,
-  QuotaLedgerItem,
   ReferenceRole,
   RunStatus,
   SectionVersion,
-  SupportGroupItem,
 } from '@/types/domain';
 import { findForbiddenTechnicalLeak } from '@/utils/validation';
 
@@ -76,13 +70,13 @@ export interface BackendAssetDTO {
   kind: 'source_main' | 'source_ref' | 'generated';
   sortOrder: number;
   versionNumber: number;
-  isActive: boolean;
+  isActive?: boolean;
   fileName: string;
   mimeType: string;
   fileSize: number;
   width: number;
   height: number;
-  ratioValid: boolean;
+  ratioValid?: boolean;
   expiresAt: string;
   createdAt: string;
 }
@@ -185,38 +179,6 @@ export interface BackendRunEvent {
   error?: string;
   noCharge?: boolean;
   timestamp: string;
-}
-
-export interface BackendLedgerEntry {
-  id: string;
-  createdAt: string;
-  changeType: QuotaChangeType;
-  deltaAvailable: number;
-  deltaFrozen: number;
-  balanceAfter: number;
-  description: string;
-}
-
-export interface BackendAnnouncement {
-  id: string;
-  title: string;
-  bodyMd: string;
-  level: AnnouncementLevel;
-  displayMode: AnnouncementDisplayMode;
-  isPinned: boolean;
-  startsAt: string;
-  endsAt: string;
-}
-
-export interface BackendSupportGroup {
-  id: string;
-  name: string;
-  tag: string;
-  description: string;
-  joinStatus: 'open' | 'full';
-  qrPublicUrl: string;
-  sortOrder: number;
-  updatedAt: string;
 }
 
 export interface BackendTauriUpdateResponse {
@@ -346,7 +308,7 @@ export function mapBackendSection(
     isCached: Boolean(urlMap[v.id]),
     width: v.width || 900,
     height: v.height || 1200,
-    ratioValid: v.ratioValid,
+    ratioValid: v.ratioValid ?? true,
     createdAt: v.createdAt,
   }));
 
@@ -470,6 +432,37 @@ export function fromBackendProjectListItem(
   };
 }
 
+function appendVersionIfMissing(
+  versions: SectionVersion[],
+  entry: {
+    assetId: string;
+    versionNumber?: number;
+    imageUrl: string;
+    isCached?: boolean;
+    width?: number;
+    height?: number;
+    ratioValid?: boolean;
+    createdAt: string;
+  },
+): SectionVersion[] {
+  if (versions.some((v) => v.assetId === entry.assetId)) {
+    return versions;
+  }
+  return [
+    ...versions,
+    {
+      assetId: entry.assetId,
+      versionNumber: entry.versionNumber || versions.length + 1,
+      imageUrl: entry.imageUrl,
+      isCached: entry.isCached ?? Boolean(entry.imageUrl),
+      width: entry.width || 900,
+      height: entry.height || 1200,
+      ratioValid: entry.ratioValid ?? true,
+      createdAt: entry.createdAt,
+    },
+  ];
+}
+
 export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): ProjectRecord {
   const isRefine = Boolean(run.runType && run.runType !== 'create');
   if (isRefine) {
@@ -477,19 +470,18 @@ export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): 
     const im = run.images.find((item) => item.sectionId === targetSecId) ?? run.images[0];
     const sections = project.sections.map((sec) => {
       if (sec.id !== targetSecId) return sec;
-      const nextVersions = [...sec.versions];
-      if (im?.assetId && im.downloadUrl && !nextVersions.some((v) => v.assetId === im.assetId)) {
-        nextVersions.push({
-          assetId: im.assetId,
-          versionNumber: nextVersions.length + 1,
-          imageUrl: im.downloadUrl,
-          isCached: true,
-          width: im.width || 900,
-          height: im.height || 1200,
-          ratioValid: im.ratioValid ?? true,
-          createdAt: run.updatedAt,
-        });
-      }
+      const nextVersions =
+        im?.assetId && im.downloadUrl
+          ? appendVersionIfMissing(sec.versions, {
+              assetId: im.assetId,
+              imageUrl: im.downloadUrl,
+              isCached: true,
+              width: im.width,
+              height: im.height,
+              ratioValid: im.ratioValid,
+              createdAt: run.updatedAt,
+            })
+          : sec.versions;
       const isQueued = run.status === 'PENDING';
       const isRunning = run.status === 'RUNNING';
       const isFailed =
@@ -570,19 +562,18 @@ export function applyBackendRunDTO(project: ProjectRecord, run: BackendRunDTO): 
               ? 'queued'
               : sec.status;
 
-    const nextVersions = [...sec.versions];
-    if (im.assetId && im.downloadUrl && !nextVersions.some((v) => v.assetId === im.assetId)) {
-      nextVersions.push({
-        assetId: im.assetId,
-        versionNumber: nextVersions.length + 1,
-        imageUrl: im.downloadUrl,
-        isCached: true,
-        width: im.width || 900,
-        height: im.height || 1200,
-        ratioValid: im.ratioValid ?? true,
-        createdAt: run.updatedAt,
-      });
-    }
+    const nextVersions =
+      im.assetId && im.downloadUrl
+        ? appendVersionIfMissing(sec.versions, {
+            assetId: im.assetId,
+            imageUrl: im.downloadUrl,
+            isCached: true,
+            width: im.width,
+            height: im.height,
+            ratioValid: im.ratioValid,
+            createdAt: run.updatedAt,
+          })
+        : sec.versions;
 
     return {
       ...sec,
@@ -627,19 +618,14 @@ export function applyBackendRunEvent(project: ProjectRecord, ev: BackendRunEvent
       };
     }
     if (ev.type === 'image_ready' && ev.assetId) {
-      const nextVersions = [...sec.versions];
-      if (!nextVersions.some((v) => v.assetId === ev.assetId)) {
-        nextVersions.push({
-          assetId: ev.assetId,
-          versionNumber: nextVersions.length + 1,
-          imageUrl: ev.downloadUrl || '',
-          isCached: Boolean(ev.downloadUrl),
-          width: ev.width || 900,
-          height: ev.height || 1200,
-          ratioValid: ev.ratioValid ?? true,
-          createdAt: ev.timestamp,
-        });
-      }
+      const nextVersions = appendVersionIfMissing(sec.versions, {
+        assetId: ev.assetId,
+        imageUrl: ev.downloadUrl || '',
+        width: ev.width,
+        height: ev.height,
+        ratioValid: ev.ratioValid,
+        createdAt: ev.timestamp,
+      });
       return {
         ...sec,
         status: 'ready' as const,
@@ -693,19 +679,15 @@ export function applyBackendRefineResult(
 ): ProjectRecord {
   const sections = project.sections.map((sec) => {
     if (sec.id !== res.sectionId) return sec;
-    const nextVersions = [...sec.versions];
-    if (!nextVersions.some((v) => v.assetId === res.asset.id)) {
-      nextVersions.push({
-        assetId: res.asset.id,
-        versionNumber: res.asset.versionNumber || nextVersions.length + 1,
-        imageUrl: res.downloadUrl,
-        isCached: Boolean(res.downloadUrl),
-        width: res.asset.width || 900,
-        height: res.asset.height || 1200,
-        ratioValid: res.asset.ratioValid ?? true,
-        createdAt: res.asset.createdAt || new Date().toISOString(),
-      });
-    }
+    const nextVersions = appendVersionIfMissing(sec.versions, {
+      assetId: res.asset.id,
+      versionNumber: res.asset.versionNumber,
+      imageUrl: res.downloadUrl,
+      width: res.asset.width,
+      height: res.asset.height,
+      ratioValid: res.asset.ratioValid,
+      createdAt: res.asset.createdAt || new Date().toISOString(),
+    });
     return {
       ...sec,
       status: 'ready' as const,
@@ -730,44 +712,6 @@ export function shouldSubscribeLiveRun(
   live: boolean,
 ): boolean {
   return live && (runStatus === 'PENDING' || runStatus === 'RUNNING');
-}
-
-export function fromBackendLedgerEntry(e: BackendLedgerEntry): QuotaLedgerItem {
-  return {
-    id: e.id,
-    createdAt: e.createdAt,
-    changeType: e.changeType,
-    deltaAvailable: e.deltaAvailable,
-    deltaFrozen: e.deltaFrozen,
-    balanceAfter: e.balanceAfter,
-    description: e.description,
-  };
-}
-
-export function fromBackendAnnouncement(a: BackendAnnouncement): AnnouncementItem {
-  return {
-    id: a.id,
-    title: a.title,
-    bodyMd: a.bodyMd,
-    level: a.level,
-    displayMode: a.displayMode,
-    isPinned: a.isPinned,
-    startsAt: a.startsAt,
-    endsAt: a.endsAt,
-  };
-}
-
-export function fromBackendSupportGroup(g: BackendSupportGroup): SupportGroupItem {
-  return {
-    id: g.id,
-    name: g.name,
-    tag: g.tag,
-    description: g.description,
-    joinStatus: g.joinStatus,
-    qrPublicUrl: g.qrPublicUrl,
-    sortOrder: g.sortOrder,
-    updatedAt: g.updatedAt,
-  };
 }
 
 export function fromBackendUpdateResponse(

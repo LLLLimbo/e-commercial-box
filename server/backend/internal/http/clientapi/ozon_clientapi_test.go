@@ -20,6 +20,7 @@ import (
 	"e-commercial-box/server/backend/internal/config"
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/http/middleware"
+	"e-commercial-box/server/backend/internal/secretbox"
 	"e-commercial-box/server/backend/internal/service/ozon"
 	"e-commercial-box/server/backend/internal/service/router"
 	"e-commercial-box/server/backend/internal/service/storage"
@@ -106,7 +107,7 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO users (id, phone, password_hash) VALUES ($1, $2, 'h')`, userID, "138"+uuid.NewString()[:8])
 
 	aesKey := []byte("0123456789abcdef0123456789abcdef")
-	encKey, _ := router.EncryptAPIKey(aesKey, "sk")
+	encKey, _ := secretbox.Encrypt(aesKey, "sk")
 	imgBytes := makePNGBytes(300, 400)
 	var evoSrv *httptest.Server
 	evoSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +158,6 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 	defer func() {
 		wCancel()
 		svc.WaitQueueWorkers(5 * time.Second)
-		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM provider_call_logs WHERE provider_id IN ($1,$2)`, llmID, imgID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id IN ($1,$2)`, llmID, imgID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id=$1`, userID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)

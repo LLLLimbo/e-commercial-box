@@ -72,11 +72,9 @@ func TestClientAuthQuotaOpsHTTPIntegration(t *testing.T) {
 
 	ctx := context.Background()
 	phone := "13800770001"
-	_, _ = db.Pool().Exec(ctx, `DELETE FROM sms_verifications WHERE phone = $1`, phone)
 	_, _ = db.Pool().Exec(ctx, `DELETE FROM quota_ledger WHERE user_id IN (SELECT id FROM users WHERE phone = $1)`, phone)
 	_, _ = db.Pool().Exec(ctx, `DELETE FROM users WHERE phone = $1`, phone)
 	defer func() {
-		_, _ = db.Pool().Exec(ctx, `DELETE FROM sms_verifications WHERE phone = $1`, phone)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM quota_ledger WHERE user_id IN (SELECT id FROM users WHERE phone = $1)`, phone)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_codes WHERE redeemed_by IN (SELECT id FROM users WHERE phone = $1)`, phone)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM users WHERE phone = $1`, phone)
@@ -141,7 +139,7 @@ func TestClientAuthQuotaOpsHTTPIntegration(t *testing.T) {
 		t.Fatalf("GenerateBatch error: %v", err)
 	}
 	defer func() {
-		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_codes WHERE package_id = $1`, pkg.ID)
+		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_codes WHERE batch_id IN (SELECT id FROM redemption_batches WHERE package_id = $1)`, pkg.ID)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_batches WHERE package_id = $1`, pkg.ID)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM packages WHERE id = $1`, pkg.ID)
 	}()

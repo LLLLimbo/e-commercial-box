@@ -26,7 +26,7 @@ func (s *Service) runPrepareAndPlanStage(
 			return false, err
 		}
 		ozCtx.Analysis = brief.OzonAnalysis
-		_ = s.repo.UpdateProjectBrief(ctx, proj.ID, brief, "", false)
+		_ = s.repo.UpdateProjectBrief(ctx, proj.ID, brief, false)
 		_ = s.repo.UpdateRunState(ctx, *run)
 	}
 

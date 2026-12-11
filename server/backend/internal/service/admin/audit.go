@@ -3,12 +3,15 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
+
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
 // ListAuditLogs returns paginated admin audit entries with optional filters.
 func (s *Service) ListAuditLogs(ctx context.Context, q AuditLogQuery) (AuditLogPage, error) {
-	page, pageSize, offset := normalizePaging(q.Page, q.PageSize)
+	page, pageSize, offset := pg.NormalizePaging(q.Page, q.PageSize, 200)
 	where, args := buildAuditFilter(q)
 
 	var total int64
@@ -20,7 +23,7 @@ func (s *Service) ListAuditLogs(ctx context.Context, q AuditLogQuery) (AuditLogP
 		SELECT l.id::text, l.admin_id::text, a.username, l.action, l.target_type, l.target_id, l.detail::text, l.created_at
 		FROM admin_audit_logs l
 		JOIN admins a ON a.id = l.admin_id` + where + `
-		ORDER BY l.created_at DESC LIMIT $` + itoa(limitPos) + ` OFFSET $` + itoa(limitPos+1)
+		ORDER BY l.created_at DESC LIMIT $` + strconv.Itoa(limitPos) + ` OFFSET $` + strconv.Itoa(limitPos+1)
 	args = append(args, pageSize, offset)
 
 	rows, err := s.db.Pool().Query(ctx, query, args...)
@@ -47,23 +50,23 @@ func buildAuditFilter(q AuditLogQuery) (string, []any) {
 	var args []any
 	if u := strings.TrimSpace(q.AdminUsername); u != "" {
 		args = append(args, "%"+u+"%")
-		clauses = append(clauses, "a.username ILIKE $"+itoa(len(args)))
+		clauses = append(clauses, "a.username ILIKE $"+strconv.Itoa(len(args)))
 	}
 	if a := strings.TrimSpace(q.Action); a != "" {
 		args = append(args, a)
-		clauses = append(clauses, "l.action = $"+itoa(len(args)))
+		clauses = append(clauses, "l.action = $"+strconv.Itoa(len(args)))
 	}
 	if tt := strings.TrimSpace(q.TargetType); tt != "" {
 		args = append(args, tt)
-		clauses = append(clauses, "l.target_type = $"+itoa(len(args)))
+		clauses = append(clauses, "l.target_type = $"+strconv.Itoa(len(args)))
 	}
 	if sd := strings.TrimSpace(q.StartDate); sd != "" {
 		args = append(args, sd)
-		clauses = append(clauses, "l.created_at >= $"+itoa(len(args))+"::timestamptz")
+		clauses = append(clauses, "l.created_at >= $"+strconv.Itoa(len(args))+"::timestamptz")
 	}
 	if ed := strings.TrimSpace(q.EndDate); ed != "" {
 		args = append(args, ed)
-		clauses = append(clauses, "l.created_at <= $"+itoa(len(args))+"::timestamptz")
+		clauses = append(clauses, "l.created_at <= $"+strconv.Itoa(len(args))+"::timestamptz")
 	}
 	if len(clauses) == 0 {
 		return "", nil

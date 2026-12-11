@@ -25,6 +25,7 @@ import (
 	"e-commercial-box/server/backend/internal/http/middleware"
 	"e-commercial-box/server/backend/internal/provider"
 	imgprov "e-commercial-box/server/backend/internal/provider/image"
+	"e-commercial-box/server/backend/internal/secretbox"
 	"e-commercial-box/server/backend/internal/service/billing"
 	"e-commercial-box/server/backend/internal/service/ozon"
 	"e-commercial-box/server/backend/internal/service/router"
@@ -249,7 +250,7 @@ func setupTemporaryLiveProviders(
 	}
 	_, _ = db.Pool().Exec(ctx, `UPDATE ai_providers SET enabled = false WHERE enabled = true`)
 
-	encKey, err := router.EncryptAPIKey(aesKey, apiKey)
+	encKey, err := secretbox.Encrypt(aesKey, apiKey)
 	if err != nil {
 		t.Fatalf("EncryptAPIKey: %v", err)
 	}
@@ -267,7 +268,6 @@ func setupTemporaryLiveProviders(
 	t.Cleanup(func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_, _ = db.Pool().Exec(cctx, `DELETE FROM provider_call_logs WHERE provider_id IN ($1, $2)`, txtID, imgID)
 		_, _ = db.Pool().Exec(cctx, `DELETE FROM ai_providers WHERE id IN ($1, $2)`, txtID, imgID)
 		for _, id := range prevEnabledIDs {
 			_, _ = db.Pool().Exec(cctx, `UPDATE ai_providers SET enabled = true WHERE id = $1`, id)
@@ -413,7 +413,6 @@ func (h *liveE2EHarness) analyzeAndRunToCompletion(ctx context.Context, projID, 
 	aBody, aStatus := h.doAPI(ctx, http.MethodPost, "/api/v1/projects/"+projID+"/analyze", "", map[string]any{})
 	if aStatus != http.StatusOK {
 		_, directErr := h.ozonSvc.AnalyzeProject(ctx, h.userID, projID)
-		h.dumpRecentCallLogs(ctx)
 		h.t.Fatalf("analyze status=%d body=%s directErr=%v", aStatus, aBody, directErr)
 	}
 	assertZeroPromptLeak(h.t, "analyze", aBody)
@@ -421,7 +420,6 @@ func (h *liveE2EHarness) analyzeAndRunToCompletion(ctx context.Context, projID, 
 	rBody, rStatus := h.doAPI(ctx, http.MethodPost, "/api/v1/projects/"+projID+"/runs", idemPrefix+"-run", map[string]any{})
 	if rStatus != http.StatusCreated {
 		_, directErr := h.ozonSvc.StartRun(ctx, h.userID, projID, idemPrefix+"-direct")
-		h.dumpRecentCallLogs(ctx)
 		h.t.Fatalf("startRun status=%d body=%s directErr=%v", rStatus, rBody, directErr)
 	}
 	assertZeroPromptLeak(h.t, "startRun", rBody)
@@ -644,26 +642,6 @@ func (h *liveE2EHarness) doAPI(ctx context.Context, method, path, idemKey string
 	rec := httptest.NewRecorder()
 	h.engine.ServeHTTP(rec, req)
 	return rec.Body.String(), rec.Code
-}
-
-func (h *liveE2EHarness) dumpRecentCallLogs(ctx context.Context) {
-	rows, err := h.db.Pool().Query(ctx, `
-		SELECT stage, COALESCE(error_code,''), COALESCE(http_status,0), success, latency_ms
-		FROM provider_call_logs ORDER BY created_at DESC LIMIT 10
-	`)
-	if err != nil {
-		h.t.Logf("dumpRecentCallLogs query err: %v", err)
-		return
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var st, ec string
-		var hs, lat int
-		var ok bool
-		if rows.Scan(&st, &ec, &hs, &ok, &lat) == nil {
-			h.t.Logf("call_log stage=%s success=%v http=%d errCode=%s latency=%dms", st, ok, hs, ec, lat)
-		}
-	}
 }
 
 func containsCyrillic(s string) bool {

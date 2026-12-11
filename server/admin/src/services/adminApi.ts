@@ -44,7 +44,6 @@ import type {
 } from '@/types/admin';
 import { isMockModeEnabled } from './authStorage';
 import { AdminHttpClient } from './httpClient';
-import { mockAdminStore } from './mockAdminApi';
 
 export interface AdminApiClient {
   login(payload: LoginRequest): Promise<LoginResponse>;
@@ -286,54 +285,21 @@ export function createHttpAdminApi(http: AdminHttpClient): AdminApiClient {
 
 const defaultHttpApi = createHttpAdminApi(new AdminHttpClient());
 
-function resolveClient(): AdminApiClient {
-  return isMockModeEnabled() ? mockAdminStore : defaultHttpApi;
+let mockStorePromise: Promise<AdminApiClient> | null = null;
+function loadMockAdminStore(): Promise<AdminApiClient> {
+  mockStorePromise ??= import('./mockAdminApi').then((m) => m.mockAdminStore);
+  return mockStorePromise;
 }
 
-export const adminApi: AdminApiClient = {
-  login: (...args) => resolveClient().login(...args),
-  getDashboardStats: (...args) => resolveClient().getDashboardStats(...args),
-  listUsers: (...args) => resolveClient().listUsers(...args),
-  updateUserStatus: (...args) => resolveClient().updateUserStatus(...args),
-  adjustUserQuota: (...args) => resolveClient().adjustUserQuota(...args),
-  listQuotaLedger: (...args) => resolveClient().listQuotaLedger(...args),
-  listPackages: (...args) => resolveClient().listPackages(...args),
-  createPackage: (...args) => resolveClient().createPackage(...args),
-  updatePackage: (...args) => resolveClient().updatePackage(...args),
-  deletePackage: (...args) => resolveClient().deletePackage(...args),
-  listRedemptionBatches: (...args) => resolveClient().listRedemptionBatches(...args),
-  createRedemptionBatch: (...args) => resolveClient().createRedemptionBatch(...args),
-  exportRedemptionBatchCsv: (...args) => resolveClient().exportRedemptionBatchCsv(...args),
-  voidRedemptionBatch: (...args) => resolveClient().voidRedemptionBatch(...args),
-  listRedemptionCodes: (...args) => resolveClient().listRedemptionCodes(...args),
-  voidRedemptionCode: (...args) => resolveClient().voidRedemptionCode(...args),
-  listRuns: (...args) => resolveClient().listRuns(...args),
-  reconcileRun: (...args) => resolveClient().reconcileRun(...args),
-  listProviders: (...args) => resolveClient().listProviders(...args),
-  createProvider: (...args) => resolveClient().createProvider(...args),
-  updateProvider: (...args) => resolveClient().updateProvider(...args),
-  deleteProvider: (...args) => resolveClient().deleteProvider(...args),
-  resetProviderCircuit: (...args) => resolveClient().resetProviderCircuit(...args),
-  listPrompts: (...args) => resolveClient().listPrompts(...args),
-  updatePrompt: (...args) => resolveClient().updatePrompt(...args),
-  resetPrompt: (...args) => resolveClient().resetPrompt(...args),
-  previewPrompt: (...args) => resolveClient().previewPrompt(...args),
-  listAnnouncements: (...args) => resolveClient().listAnnouncements(...args),
-  createAnnouncement: (...args) => resolveClient().createAnnouncement(...args),
-  updateAnnouncement: (...args) => resolveClient().updateAnnouncement(...args),
-  deleteAnnouncement: (...args) => resolveClient().deleteAnnouncement(...args),
-  listReleases: (...args) => resolveClient().listReleases(...args),
-  createRelease: (...args) => resolveClient().createRelease(...args),
-  updateRelease: (...args) => resolveClient().updateRelease(...args),
-  deleteRelease: (...args) => resolveClient().deleteRelease(...args),
-  presignReleaseUpload: (...args) => resolveClient().presignReleaseUpload(...args),
-  uploadReleaseArtifact: (...args) => resolveClient().uploadReleaseArtifact(...args),
-  getReleaseDownloadUrl: (...args) => resolveClient().getReleaseDownloadUrl(...args),
-  previewReleaseCheck: (...args) => resolveClient().previewReleaseCheck(...args),
-  listSupportGroups: (...args) => resolveClient().listSupportGroups(...args),
-  createSupportGroup: (...args) => resolveClient().createSupportGroup(...args),
-  updateSupportGroup: (...args) => resolveClient().updateSupportGroup(...args),
-  deleteSupportGroup: (...args) => resolveClient().deleteSupportGroup(...args),
-  uploadSupportGroupQr: (...args) => resolveClient().uploadSupportGroupQr(...args),
-  listAuditLogs: (...args) => resolveClient().listAuditLogs(...args),
-};
+export const adminApi: AdminApiClient = new Proxy({} as AdminApiClient, {
+  get(_target, prop) {
+    if (typeof prop !== 'string' || prop === 'then') {
+      return undefined;
+    }
+    return async (...args: unknown[]) => {
+      const client = isMockModeEnabled() ? await loadMockAdminStore() : defaultHttpApi;
+      const method = client[prop as keyof AdminApiClient] as (...a: unknown[]) => Promise<unknown>;
+      return method(...args);
+    };
+  },
+});

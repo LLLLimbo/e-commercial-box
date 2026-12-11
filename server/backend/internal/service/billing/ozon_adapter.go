@@ -16,6 +16,12 @@ func (s *Service) OzonAdapter() *OzonLedgerAdapter {
 	return &OzonLedgerAdapter{svc: s}
 }
 
+// GetAvailableQuota returns userID's current available quota.
+func (a *OzonLedgerAdapter) GetAvailableQuota(ctx context.Context, userID string) (int64, error) {
+	sum, err := a.svc.GetQuotaSummary(ctx, userID)
+	return sum.AvailableQuota, err
+}
+
 // Reserve freezes amount from userID's available quota for runID.
 func (a *OzonLedgerAdapter) Reserve(ctx context.Context, userID, runID string, amount int64, idempotencyKey string) error {
 	_, err := a.svc.Reserve(ctx, ReserveRequest{

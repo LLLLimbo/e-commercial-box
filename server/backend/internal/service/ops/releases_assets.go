@@ -1,9 +1,11 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"e-commercial-box/server/backend/internal/domain"
@@ -21,7 +23,7 @@ func (s *Service) PresignReleaseUpload(ctx context.Context, req ReleaseUploadPre
 	if err != nil {
 		return ReleaseUploadPresignResult{}, err
 	}
-	ct := defaultVal(req.ContentType, "application/octet-stream")
+	ct := cmp.Or(strings.TrimSpace(req.ContentType), "application/octet-stream")
 
 	putRes, err := s.storage.PresignedPutObject(ctx, storage.PresignPutRequest{
 		Key:                 key,
@@ -75,7 +77,7 @@ func (s *Service) UploadReleaseArtifact(
 		_ = os.Remove(name)
 	}()
 
-	ct := defaultVal(contentType, "application/octet-stream")
+	ct := cmp.Or(strings.TrimSpace(contentType), "application/octet-stream")
 	putRes, err := s.storage.PutObject(ctx, key, ct, tmpFile, actualSize)
 	if err != nil {
 		return ReleaseUploadResult{}, err

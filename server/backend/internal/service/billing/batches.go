@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
 const (
@@ -83,9 +84,9 @@ func (s *Service) persistBatchTx(ctx context.Context, req GenerateBatchRequest, 
 	var batch RedemptionBatch
 	err := s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			INSERT INTO redemption_batches (package_id, batch_name, channel_tag, total_count, redeemed_count, code_expires_at, status, created_by, created_at)
-			VALUES ($1, $2, $3, $4, 0, $5, 'active', $6, $7)
-			RETURNING id::text, package_id::text, batch_name, channel_tag, total_count, redeemed_count, code_expires_at, status, created_by::text, created_at
+			INSERT INTO redemption_batches (package_id, batch_name, channel_tag, total_count, code_expires_at, status, created_by, created_at)
+			VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+			RETURNING id::text, package_id::text, batch_name, channel_tag, total_count, 0::int, code_expires_at, status, created_by::text, created_at
 		`, pkg.ID, batchName, channel, req.TotalCount, req.CodeExpiresAt, req.CreatedBy, now).Scan(
 			&batch.ID, &batch.PackageID, &batch.BatchName, &batch.ChannelTag, &batch.TotalCount, &batch.RedeemedCount, &batch.CodeExpiresAt, &batch.Status, &batch.CreatedBy, &batch.CreatedAt,
 		)
@@ -95,9 +96,9 @@ func (s *Service) persistBatchTx(ctx context.Context, req GenerateBatchRequest, 
 		_, err = tx.CopyFrom(
 			ctx,
 			pgx.Identifier{"redemption_codes"},
-			[]string{"batch_id", "package_id", "code_hash", "code_mask", "status", "created_at"},
+			[]string{"batch_id", "code_hash", "code_mask", "status", "created_at"},
 			pgx.CopyFromSlice(len(rowsData), func(i int) ([]any, error) {
-				return []any{batch.ID, pkg.ID, rowsData[i].hash, rowsData[i].mask, "unused", now}, nil
+				return []any{batch.ID, rowsData[i].hash, rowsData[i].mask, "unused", now}, nil
 			}),
 		)
 		return err
@@ -140,7 +141,9 @@ func (s *Service) TakeBatchCSV(batchID string) ([]byte, error) {
 func (s *Service) ListBatches(ctx context.Context) ([]RedemptionBatch, error) {
 	rows, err := s.db.Pool().Query(ctx, `
 		SELECT b.id::text, b.package_id::text, p.name, p.quota_amount, b.batch_name, b.channel_tag,
-		       b.total_count, b.redeemed_count, b.code_expires_at, b.status, b.created_by::text, b.created_at
+		       b.total_count,
+		       COALESCE((SELECT count(*)::int FROM redemption_codes c WHERE c.batch_id = b.id AND c.status = 'redeemed'), 0),
+		       b.code_expires_at, b.status, b.created_by::text, b.created_at
 		FROM redemption_batches b
 		JOIN packages p ON p.id = b.package_id
 		ORDER BY b.created_at DESC
@@ -166,15 +169,16 @@ func (s *Service) ListBatches(ctx context.Context) ([]RedemptionBatch, error) {
 
 // ListBatchCodes returns masked code status rows for a batch (never plaintext).
 func (s *Service) ListBatchCodes(ctx context.Context, batchID string, page, pageSize int) ([]RedemptionCodeInfo, int64, error) {
-	page, pageSize, offset := normalizePaging(page, pageSize)
+	page, pageSize, offset := pg.NormalizePaging(page, pageSize, 200)
 	var total int64
 	if err := s.db.Pool().QueryRow(ctx, `SELECT count(*) FROM redemption_codes WHERE batch_id = $1`, batchID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.db.Pool().Query(ctx, `
-		SELECT c.id::text, c.batch_id::text, c.package_id::text, c.code_mask, c.status,
+		SELECT c.id::text, c.batch_id::text, b.package_id::text, c.code_mask, c.status,
 		       c.redeemed_by::text, u.phone, c.redeemed_at, c.redeemed_device, c.created_at
 		FROM redemption_codes c
+		JOIN redemption_batches b ON b.id = c.batch_id
 		LEFT JOIN users u ON u.id = c.redeemed_by
 		WHERE c.batch_id = $1
 		ORDER BY c.created_at ASC, c.id ASC

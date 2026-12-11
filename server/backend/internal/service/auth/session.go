@@ -113,11 +113,12 @@ func (s *Service) ResetPassword(ctx context.Context, req ResetPasswordRequest) e
 		return err
 	}
 	now := s.now()
-	return s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	var resetUserID string
+	err = s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var userID string
 		err := tx.QueryRow(ctx, `
 			UPDATE users
-			SET password_hash = $1, login_fail_count = 0, login_locked_until = NULL, updated_at = $2
+			SET password_hash = $1, updated_at = $2
 			WHERE phone = $3
 			RETURNING id::text
 		`, newHash, now, phone).Scan(&userID)
@@ -127,11 +128,16 @@ func (s *Service) ResetPassword(ctx context.Context, req ResetPasswordRequest) e
 		if err != nil {
 			return err
 		}
+		resetUserID = userID
 		_, err = tx.Exec(ctx, `
 			UPDATE user_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL
 		`, now, userID)
 		return err
 	})
+	if err == nil && resetUserID != "" {
+		s.loginLockout.Reset(resetUserID)
+	}
+	return err
 }
 
 // Logout revokes the current device session.

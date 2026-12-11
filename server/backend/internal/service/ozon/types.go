@@ -170,7 +170,7 @@ type OzonContext struct {
 	SourceAssetIDs     []string            `json:"sourceAssetIds"`
 	Quantity           *SaleQuantity       `json:"quantity"`
 	ReferenceOverrides []OzonReference     `json:"referenceOverrides"`
-	Rules              *OzonRuleSnapshot   `json:"rules,omitempty"`
+	Rules              *OzonRuleSnapshot   `json:"-"`
 	History            []HistoryStoryboard `json:"history"`
 	Analysis           *OzonAnalysis       `json:"analysis,omitempty"`
 }

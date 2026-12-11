@@ -18,19 +18,6 @@ pub struct LocalSettingEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct ProjectMirrorRecord {
-    pub project_id: String,
-    pub user_id: String,
-    pub name: String,
-    pub hero_count: i64,
-    pub detail_count: i64,
-    pub cover_asset_id: Option<String>,
-    pub cloud_expires_at: i64,
-    pub synced_at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub struct CachedAssetRecord {
     pub asset_id: String,
     pub user_id: String,

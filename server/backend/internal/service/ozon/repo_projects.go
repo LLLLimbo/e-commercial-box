@@ -34,7 +34,7 @@ func (r *Repo) GetProject(ctx context.Context, userID, projectID string) (*Proje
 	row := r.pool.QueryRow(ctx,
 		`SELECT id, user_id, name, ozon_product, ozon_references, user_direction,
 			hero_count, detail_count, advanced_mode, COALESCE(identity_hash,''),
-			brief_cache, COALESCE(brief_signature,''), reanalyze_count, cloned_from_id,
+			brief_cache, reanalyze_count, cloned_from_id,
 			expires_at, deleted_at, created_at, updated_at
 		 FROM projects WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL`,
 		projectID, userID,
@@ -57,7 +57,7 @@ func scanProject(row pgx.Row) (ProjectRow, error) {
 	err := row.Scan(
 		&p.ID, &p.UserID, &p.Name, &prodRaw, &refsRaw, &p.UserDirection,
 		&p.HeroCount, &p.DetailCount, &p.AdvancedMode, &p.IdentityHash,
-		&briefRaw, &p.BriefSignature, &p.ReanalyzeCount, &cloned,
+		&briefRaw, &p.ReanalyzeCount, &cloned,
 		&p.ExpiresAt, &deleted, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -94,7 +94,7 @@ func (r *Repo) ListProjects(ctx context.Context, userID string, limit, offset in
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, user_id, name, ozon_product, ozon_references, user_direction,
 			hero_count, detail_count, advanced_mode, COALESCE(identity_hash,''),
-			brief_cache, COALESCE(brief_signature,''), reanalyze_count, cloned_from_id,
+			brief_cache, reanalyze_count, cloned_from_id,
 			expires_at, deleted_at, created_at, updated_at
 		 FROM projects WHERE user_id = $1 AND deleted_at IS NULL
 		 ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
@@ -148,15 +148,15 @@ func (r *Repo) SetProjectIdentityHash(ctx context.Context, projectID, hash strin
 }
 
 // UpdateProjectBrief saves sanitized brief_cache and optionally increments reanalyze_count.
-func (r *Repo) UpdateProjectBrief(ctx context.Context, projectID string, brief BriefCacheDTO, sig string, incReanalyze bool) error {
+func (r *Repo) UpdateProjectBrief(ctx context.Context, projectID string, brief BriefCacheDTO, incReanalyze bool) error {
 	raw, _ := json.Marshal(brief)
 	delta := 0
 	if incReanalyze {
 		delta = 1
 	}
 	_, err := r.pool.Exec(ctx,
-		`UPDATE projects SET brief_cache = $2, brief_signature = $3, reanalyze_count = reanalyze_count + $4, updated_at = now() WHERE id = $1`,
-		projectID, raw, sig, delta,
+		`UPDATE projects SET brief_cache = $2, reanalyze_count = reanalyze_count + $3, updated_at = now() WHERE id = $1`,
+		projectID, raw, delta,
 	)
 	return err
 }

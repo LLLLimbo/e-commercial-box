@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/provider"
 )
 
@@ -42,6 +43,21 @@ func NewGateway(store Store, aesKey []byte, cfg CircuitConfig, httpClient *http.
 		httpClient: httpClient,
 		circuit:    newCircuitCoordinator(store, cfg, nowFn),
 	}
+}
+
+// GetCircuitState returns the current in-memory circuit state and open-until timestamp for a provider.
+func (g *Gateway) GetCircuitState(providerID string) (domain.CircuitState, *time.Time) {
+	return g.circuit.getState(providerID)
+}
+
+// ResetCircuit resets the in-memory circuit breaker for a provider back to CLOSED.
+func (g *Gateway) ResetCircuit(providerID string) {
+	g.circuit.reset(providerID)
+}
+
+// GetProviderHealth24h returns the 24h in-memory P95 latency and success rate for a provider.
+func (g *Gateway) GetProviderHealth24h(providerID string) ProviderHealthMetrics {
+	return g.circuit.health24h(providerID)
 }
 
 func applyTextNodeDefaults(req provider.TextRequest, node ProviderNode) provider.TextRequest {

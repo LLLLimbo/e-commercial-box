@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -19,11 +20,10 @@ func (r *Repo) UpsertSection(ctx context.Context, s SectionRow) (string, error) 
 	var id string
 	err := r.pool.QueryRow(ctx,
 		`INSERT INTO project_sections (
-			id, project_id, order_index, kind, image_role, shot_role, title, objective, buyer_question,
+			id, project_id, order_index, image_role, shot_role, title, objective, buyer_question,
 			editable_copy, user_override_note, reference_asset_ids, display_spec, current_asset_id
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 		ON CONFLICT (project_id, order_index) DO UPDATE SET
-			kind = EXCLUDED.kind,
 			image_role = EXCLUDED.image_role,
 			shot_role = EXCLUDED.shot_role,
 			title = EXCLUDED.title,
@@ -35,13 +35,13 @@ func (r *Repo) UpsertSection(ctx context.Context, s SectionRow) (string, error) 
 			display_spec = EXCLUDED.display_spec,
 			updated_at = now()
 		RETURNING id`,
-		s.ID, s.ProjectID, s.OrderIndex, s.Kind, s.ImageRole, s.ShotRole, s.Title, s.Objective, s.BuyerQuestion,
+		s.ID, s.ProjectID, s.OrderIndex, s.ImageRole, s.ShotRole, s.Title, s.Objective, s.BuyerQuestion,
 		s.EditableCopy, s.UserOverrideNote, refIDsJSON, dispJSON, s.CurrentAssetID,
 	).Scan(&id)
 	return id, err
 }
 
-// ListProjectSections lists sections ordered by order_index ascending.
+// ListProjectSections lists public section fields ordered by order_index ascending (never selects internal_prompt).
 func (r *Repo) ListProjectSections(ctx context.Context, projectID string) ([]SectionRow, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, project_id, order_index, kind, image_role, shot_role, title, objective, buyer_question,
@@ -64,7 +64,7 @@ func (r *Repo) ListProjectSections(ctx context.Context, projectID string) ([]Sec
 	return out, rows.Err()
 }
 
-// GetSection fetches a single section verifying ownership via projects.user_id.
+// GetSection fetches public section fields verifying ownership via projects.user_id (never selects internal_prompt).
 func (r *Repo) GetSection(ctx context.Context, userID, sectionID string) (*SectionRow, error) {
 	row := r.pool.QueryRow(ctx,
 		`SELECT s.id, s.project_id, s.order_index, s.kind, s.image_role, s.shot_role, s.title, s.objective, s.buyer_question,
@@ -127,53 +127,37 @@ func (r *Repo) UpdateSectionCurrentAsset(ctx context.Context, sectionID, assetID
 	return err
 }
 
-// UpsertInternalPrompt stores server-only storyboard & dispatched prompts in section_internal_prompts.
+// UpsertInternalPrompt stores server-only storyboard & dispatched prompts in project_sections.internal_prompt.
 func (r *Repo) UpsertInternalPrompt(ctx context.Context, p InternalPromptRow) error {
-	var viewJSON, recompJSON []byte
-	if p.ReferenceView != nil {
-		viewJSON, _ = json.Marshal(p.ReferenceView)
+	p.UpdatedAt = time.Now().UTC()
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
 	}
-	if p.RecompositionMeta != nil {
-		recompJSON, _ = json.Marshal(p.RecompositionMeta)
-	}
-	_, err := r.pool.Exec(ctx,
-		`INSERT INTO section_internal_prompts (section_id, run_id, storyboard_prompt, dispatched_prompt, reference_view, recomposition_meta, updated_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,now())
-		 ON CONFLICT (section_id) DO UPDATE SET
-			run_id = EXCLUDED.run_id,
-			storyboard_prompt = EXCLUDED.storyboard_prompt,
-			dispatched_prompt = EXCLUDED.dispatched_prompt,
-			reference_view = EXCLUDED.reference_view,
-			recomposition_meta = EXCLUDED.recomposition_meta,
-			updated_at = now()`,
-		p.SectionID, p.RunID, p.StoryboardPrompt, p.DispatchedPrompt, viewJSON, recompJSON,
+	_, err = r.pool.Exec(ctx,
+		`UPDATE project_sections SET internal_prompt = $2::jsonb, updated_at = now() WHERE id = $1`,
+		p.SectionID, raw,
 	)
 	return err
 }
 
-// GetInternalPrompt fetches server-only prompts for replay/recompose/repaint.
+// GetInternalPrompt fetches server-only prompts from project_sections.internal_prompt for replay/recompose/repaint.
 func (r *Repo) GetInternalPrompt(ctx context.Context, sectionID string) (*InternalPromptRow, error) {
-	var p InternalPromptRow
-	var viewRaw, recompRaw []byte
+	var raw []byte
 	err := r.pool.QueryRow(ctx,
-		`SELECT section_id, run_id, storyboard_prompt, dispatched_prompt, reference_view, recomposition_meta, updated_at
-		 FROM section_internal_prompts WHERE section_id = $1`,
+		`SELECT internal_prompt FROM project_sections WHERE id = $1`,
 		sectionID,
-	).Scan(&p.SectionID, &p.RunID, &p.StoryboardPrompt, &p.DispatchedPrompt, &viewRaw, &recompRaw, &p.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) || len(raw) == 0 {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if len(viewRaw) > 0 {
-		var v OzonReferenceSelection
-		if json.Unmarshal(viewRaw, &v) == nil {
-			p.ReferenceView = &v
-		}
+	var p InternalPromptRow
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
 	}
-	if len(recompRaw) > 0 {
-		_ = json.Unmarshal(recompRaw, &p.RecompositionMeta)
-	}
+	p.SectionID = sectionID
 	return &p, nil
 }

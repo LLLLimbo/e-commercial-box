@@ -8,6 +8,7 @@ import (
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/provider"
 	imgprov "e-commercial-box/server/backend/internal/provider/image"
+	"e-commercial-box/server/backend/internal/secretbox"
 )
 
 // ExecuteImage routes an image generation/edit call through image_gen with anti-duplicate-charge protection.
@@ -106,7 +107,7 @@ func (g *Gateway) callImageNode(
 ) (provider.ImageResponse, *provider.UpstreamTask, error) {
 	defer g.circuit.release(node.ID, isProbe)
 
-	apiKey, err := DecryptAPIKey(g.aesKey, node.APIKeyEncrypted)
+	apiKey, err := secretbox.Decrypt(g.aesKey, node.APIKeyEncrypted)
 	if err != nil {
 		return provider.ImageResponse{}, req.UpstreamTask, err
 	}

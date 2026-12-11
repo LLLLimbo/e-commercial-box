@@ -52,8 +52,7 @@ func (s *Service) AnalyzeProject(ctx context.Context, userID, projectID string) 
 	if err != nil {
 		return BriefCacheDTO{}, err
 	}
-	sig := sha256Hex([]byte(mustJSON(map[string]any{"product": p.OzonProduct, "assets": orderedIDs, "refs": p.OzonReferences})))
-	if err := s.repo.UpdateProjectBrief(ctx, p.ID, brief, sig, isReanalyze); err != nil {
+	if err := s.repo.UpdateProjectBrief(ctx, p.ID, brief, isReanalyze); err != nil {
 		return BriefCacheDTO{}, err
 	}
 	return brief, nil

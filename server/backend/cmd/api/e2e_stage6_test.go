@@ -26,6 +26,7 @@ import (
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/http/middleware"
 	"e-commercial-box/server/backend/internal/http/response"
+	"e-commercial-box/server/backend/internal/secretbox"
 	"e-commercial-box/server/backend/internal/service/admin"
 	"e-commercial-box/server/backend/internal/service/auth"
 	"e-commercial-box/server/backend/internal/service/billing"
@@ -66,6 +67,7 @@ type e2eEnv struct {
 	ozonSvc  *ozon.Service
 	adminSvc *admin.Service
 	opsSvc   *ops.Service
+	gateway  *router.Gateway
 	aesKey   []byte
 }
 
@@ -140,8 +142,8 @@ func setupStage6E2E(t *testing.T) *e2eEnv {
 		&http.Client{Timeout: 80 * time.Millisecond},
 		nil,
 	)
-	ledger := ozonLedgerBridge{billing: billingSvc, adapter: billingSvc.OzonAdapter()}
-	ozonSvc := ozon.NewService(db, s3Adapter, gw, ledger, &http.Client{Timeout: 80 * time.Millisecond}).WithQueueConfig(ozon.QueueConfig{
+	adminSvc.WithProviderMetrics(routerMetricsAdapter{gw: gw})
+	ozonSvc := ozon.NewService(db, s3Adapter, gw, billingSvc.OzonAdapter(), &http.Client{Timeout: 80 * time.Millisecond}).WithQueueConfig(ozon.QueueConfig{
 		Workers: 2, PollInterval: 20 * time.Millisecond, MaxActiveRunsPerUser: 5,
 	})
 	if err := ozonSvc.EnsureSeeded(ctx); err != nil {
@@ -173,6 +175,7 @@ func setupStage6E2E(t *testing.T) *e2eEnv {
 		ozonSvc:  ozonSvc,
 		adminSvc: adminSvc,
 		opsSvc:   opsSvc,
+		gateway:  gw,
 		aesKey:   aesKey,
 	}
 }
@@ -282,7 +285,7 @@ func TestStage6FullContainerizedE2E(t *testing.T) {
 	defer llmOK.Close()
 	defer evoSrv.Close()
 
-	encKey, _ := router.EncryptAPIKey(env.aesKey, "sk-stage6")
+	encKey, _ := secretbox.Encrypt(env.aesKey, "sk-stage6")
 	p429ID, pOKID, pImgID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	for _, p := range []struct {
 		id, pool, proto, url, model, extra string
@@ -301,7 +304,6 @@ func TestStage6FullContainerizedE2E(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		_, _ = env.db.Pool().Exec(context.Background(), `DELETE FROM provider_call_logs WHERE provider_id IN ($1,$2,$3)`, p429ID, pOKID, pImgID)
 		_, _ = env.db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id IN ($1,$2,$3)`, p429ID, pOKID, pImgID)
 	})
 
@@ -354,10 +356,8 @@ func TestStage6FullContainerizedE2E(t *testing.T) {
 	for range 3 {
 		_ = doJSON(t, env.router, http.MethodPost, "/api/v1/projects/"+projectID+"/analyze", userToken, "", nil, http.StatusOK)
 	}
-	var circuitState string
-	_ = env.db.Pool().QueryRow(ctx, `SELECT circuit_state FROM ai_providers WHERE id = $1`, p429ID).Scan(&circuitState)
-	if circuitState != "OPEN" {
-		t.Fatalf("expected p429ID circuit_state OPEN, got %s", circuitState)
+	if st, _ := env.gateway.GetCircuitState(p429ID); st != domain.CircuitOpen {
+		t.Fatalf("expected p429ID circuit_state OPEN, got %s", st)
 	}
 
 	doJSON(t, env.router, http.MethodGet, "/api/v1/assets/"+generatedAssetID+"/download-url", userToken, "", nil, http.StatusOK)

@@ -129,8 +129,8 @@ func compositionQuantities(text string, comp *OzonComposition) []parsedQty {
 }
 
 func membersNamedNear(text string, q parsedQty, members []OzonMember) []OzonMember {
-	lo := maxInt(0, q.Start-60)
-	hi := minInt(len(text), q.End+60)
+	lo := max(0, q.Start-60)
+	hi := min(len(text), q.End+60)
 	window := strings.ToLower(text[lo:hi])
 	var out []OzonMember
 	for _, m := range members {

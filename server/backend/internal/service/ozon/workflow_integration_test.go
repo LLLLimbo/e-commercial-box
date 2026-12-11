@@ -19,6 +19,7 @@ import (
 
 	"e-commercial-box/server/backend/internal/config"
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/secretbox"
 	"e-commercial-box/server/backend/internal/service/router"
 	"e-commercial-box/server/backend/internal/service/storage"
 	"e-commercial-box/server/backend/internal/store/pg"
@@ -125,7 +126,7 @@ func TestOzonEndToEndPG17RustFSFailoverUncertainAnd7DayGate(t *testing.T) {
 	}
 
 	aesKey := []byte("0123456789abcdef0123456789abcdef")
-	encKey, _ := router.EncryptAPIKey(aesKey, "sk-mock")
+	encKey, _ := secretbox.Encrypt(aesKey, "sk-mock")
 
 	// Mock LLM server (returns 429 on primary once, succeeds on backup)
 	var llm429Calls, llmOKCalls atomic.Int32
@@ -251,7 +252,6 @@ func TestOzonEndToEndPG17RustFSFailoverUncertainAnd7DayGate(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM provider_call_logs WHERE provider_id IN ($1,$2,$3)`, p1ID, p2ID, imgPID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id IN ($1,$2,$3)`, p1ID, p2ID, imgPID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id = $1`, userID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID)
@@ -454,7 +454,7 @@ func TestV14RepairLoopTriggeredOnceAndRecordsResidualWarnings(t *testing.T) {
 		t.Fatalf("insert test user: %v", err)
 	}
 	aesKey := []byte("0123456789abcdef0123456789abcdef")
-	encKey, _ := router.EncryptAPIKey(aesKey, "sk-mock")
+	encKey, _ := secretbox.Encrypt(aesKey, "sk-mock")
 
 	var planCalls, planRepairCalls, dirCalls, dirRepairCalls atomic.Int32
 	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -525,7 +525,6 @@ func TestV14RepairLoopTriggeredOnceAndRecordsResidualWarnings(t *testing.T) {
 	llmID := uuid.NewString()
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,priority,weight,max_concurrency,enabled) VALUES ($1,'llm-rep','llm_vision','openai_chat',$2,$3,'gpt-6-luna',1,100,10,true)`, llmID, llmSrv.URL, encKey)
 	t.Cleanup(func() {
-		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM provider_call_logs WHERE provider_id=$1`, llmID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id=$1`, llmID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id=$1`, userID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)

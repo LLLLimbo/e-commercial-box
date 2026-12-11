@@ -96,7 +96,7 @@ func TestBillingServiceIntegrationAndConcurrencyReconciliation(t *testing.T) {
 		t.Fatalf("CreatePackage error: %v", err)
 	}
 	defer func() {
-		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_codes WHERE package_id = $1`, pkg.ID)
+		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_codes WHERE batch_id IN (SELECT id FROM redemption_batches WHERE package_id = $1)`, pkg.ID)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM redemption_batches WHERE package_id = $1`, pkg.ID)
 		_, _ = db.Pool().Exec(ctx, `DELETE FROM packages WHERE id = $1`, pkg.ID)
 	}()

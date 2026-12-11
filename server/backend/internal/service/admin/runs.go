@@ -5,17 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"e-commercial-box/server/backend/internal/domain"
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
-// ListRuns returns sanitized generation run records without exposing frozen_rules or prompts.
+// ListRuns returns sanitized generation run records without exposing prompts.
 func (s *Service) ListRuns(ctx context.Context, q RunQuery) (RunListPage, error) {
-	page, pageSize, offset := normalizePaging(q.Page, q.PageSize)
+	page, pageSize, offset := pg.NormalizePaging(q.Page, q.PageSize, 200)
 	where, args := buildRunFilter(q)
 
 	var total int64
@@ -31,7 +33,7 @@ func (s *Service) ListRuns(ctx context.Context, q RunQuery) (RunListPage, error)
 		JOIN projects p ON p.id = r.project_id
 		JOIN users u ON u.id = r.user_id` + where + `
 		ORDER BY r.created_at DESC
-		LIMIT $` + itoa(limitPos) + ` OFFSET $` + itoa(limitPos+1)
+		LIMIT $` + strconv.Itoa(limitPos) + ` OFFSET $` + strconv.Itoa(limitPos+1)
 	args = append(args, pageSize, offset)
 
 	rows, err := s.db.Pool().Query(ctx, query, args...)
@@ -186,23 +188,23 @@ func buildRunFilter(q RunQuery) (string, []any) {
 	var args []any
 	if st := strings.TrimSpace(q.Status); st != "" {
 		args = append(args, st)
-		clauses = append(clauses, "r.status = $"+itoa(len(args)))
+		clauses = append(clauses, "r.status = $"+strconv.Itoa(len(args)))
 	}
 	if rt := strings.TrimSpace(q.RunType); rt != "" {
 		args = append(args, rt)
-		clauses = append(clauses, "r.run_type = $"+itoa(len(args)))
+		clauses = append(clauses, "r.run_type = $"+strconv.Itoa(len(args)))
 	}
 	if ph := strings.TrimSpace(q.Phone); ph != "" {
 		args = append(args, "%"+ph+"%")
-		clauses = append(clauses, "u.phone LIKE $"+itoa(len(args)))
+		clauses = append(clauses, "u.phone LIKE $"+strconv.Itoa(len(args)))
 	}
 	if uid := strings.TrimSpace(q.UserID); uid != "" {
 		args = append(args, uid)
-		clauses = append(clauses, "r.user_id = $"+itoa(len(args)))
+		clauses = append(clauses, "r.user_id = $"+strconv.Itoa(len(args)))
 	}
 	if pid := strings.TrimSpace(q.ProjectID); pid != "" {
 		args = append(args, pid)
-		clauses = append(clauses, "r.project_id = $"+itoa(len(args)))
+		clauses = append(clauses, "r.project_id = $"+strconv.Itoa(len(args)))
 	}
 	if len(clauses) == 0 {
 		return "", nil

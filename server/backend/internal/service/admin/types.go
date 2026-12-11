@@ -6,6 +6,13 @@ import (
 	"e-commercial-box/server/backend/internal/domain"
 )
 
+// ProviderRuntimeMetrics exposes in-memory circuit state and 24h health metrics from the router gateway.
+type ProviderRuntimeMetrics interface {
+	GetProviderCircuit(providerID string) (domain.CircuitState, *time.Time)
+	ResetProviderCircuit(providerID string)
+	GetProviderHealth24h(providerID string) (p95LatencyMs int64, successRate float64)
+}
+
 type AdminLoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`

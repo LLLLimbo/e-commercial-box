@@ -2,6 +2,7 @@ package ops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"net/http"
 	"strings"
@@ -54,7 +55,7 @@ func (s *Service) UploadSupportGroupQR(ctx context.Context, groupID, contentType
 	if ct != "image/png" && ct != "image/jpeg" && ct != "image/webp" {
 		return QRUploadResult{}, domain.NewError(domain.CodeUnsupportedMediaType, http.StatusBadRequest, "unsupported qr image type")
 	}
-	gid := defaultVal(groupID, "shared")
+	gid := cmp.Or(strings.TrimSpace(groupID), "shared")
 	key, err := storage.SupportGroupQRKey(gid, uuid.NewString())
 	if err != nil {
 		return QRUploadResult{}, domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, err.Error())

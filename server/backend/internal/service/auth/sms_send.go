@@ -3,14 +3,11 @@ package auth
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"e-commercial-box/server/backend/internal/domain"
 )
@@ -38,7 +35,7 @@ func (s *Service) SendSMS(ctx context.Context, req SendSMSRequest) error {
 	if err := s.checkSMSAccountEligibility(ctx, phone, req.Purpose); err != nil {
 		return err
 	}
-	if err := s.checkSMSRateLimits(ctx, phone, clientIP, now); err != nil {
+	if err := s.smsStore.CheckRateLimits(phone, clientIP, now); err != nil {
 		return err
 	}
 
@@ -47,20 +44,11 @@ func (s *Service) SendSMS(ctx context.Context, req SendSMSRequest) error {
 		return fmt.Errorf("generate sms code: %w", err)
 	}
 	codeHash := hashSMSCode(phone, req.Purpose, code)
-
-	var recordID string
-	err = s.db.Pool().QueryRow(ctx, `
-		INSERT INTO sms_verifications (phone, purpose, code_hash, client_ip, attempts, expires_at, created_at)
-		VALUES ($1, $2, $3, $4::inet, 0, $5, $6)
-		RETURNING id::text
-	`, phone, string(req.Purpose), codeHash, clientIP, now.Add(smsCodeTTL), now).Scan(&recordID)
-	if err != nil {
-		return fmt.Errorf("insert sms verification: %w", err)
-	}
+	recordID := s.smsStore.Save(phone, req.Purpose, codeHash, clientIP, now.Add(smsCodeTTL), now)
 
 	tplCode := s.smsTemplateForPurpose(req.Purpose)
 	if err := s.smsSender.SendCode(ctx, phone, tplCode, code); err != nil {
-		_, _ = s.db.Pool().Exec(ctx, `DELETE FROM sms_verifications WHERE id = $1`, recordID)
+		s.smsStore.Delete(recordID)
 		return domain.WrapError(domain.CodeServiceUnavailable, http.StatusServiceUnavailable, "failed to send sms verification code", err)
 	}
 	return nil
@@ -76,44 +64,6 @@ func (s *Service) checkSMSAccountEligibility(ctx context.Context, phone string, 
 	}
 	if purpose == domain.SMSPurposeResetPassword && !exists {
 		return domain.NewError(domain.CodeNotFound, http.StatusNotFound, "该手机号未注册")
-	}
-	return nil
-}
-
-func (s *Service) checkSMSRateLimits(ctx context.Context, phone, clientIP string, now time.Time) error {
-	var lastCreatedAt time.Time
-	err := s.db.Pool().QueryRow(ctx, `
-		SELECT created_at FROM sms_verifications
-		WHERE phone = $1
-		ORDER BY created_at DESC LIMIT 1
-	`, phone).Scan(&lastCreatedAt)
-	if err == nil && now.Sub(lastCreatedAt) < smsCooldown {
-		return domain.ErrSMSRateLimited("请60秒后再试")
-	}
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("check sms cooldown: %w", err)
-	}
-
-	var dailyCount int
-	if err := s.db.Pool().QueryRow(ctx, `
-		SELECT count(*) FROM sms_verifications
-		WHERE phone = $1 AND created_at >= $2
-	`, phone, now.Add(-24*time.Hour)).Scan(&dailyCount); err != nil {
-		return fmt.Errorf("check sms daily limit: %w", err)
-	}
-	if dailyCount >= smsMaxPhoneDaily {
-		return domain.ErrSMSRateLimited("该手机号今日短信发送次数已达上限")
-	}
-
-	var ipCount int
-	if err := s.db.Pool().QueryRow(ctx, `
-		SELECT count(*) FROM sms_verifications
-		WHERE client_ip = $1::inet AND created_at >= $2
-	`, clientIP, now.Add(-1*time.Hour)).Scan(&ipCount); err != nil {
-		return fmt.Errorf("check sms ip limit: %w", err)
-	}
-	if ipCount >= smsMaxIPHourly {
-		return domain.ErrSMSRateLimited("当前IP请求短信过于频繁，请稍后再试")
 	}
 	return nil
 }
@@ -143,4 +93,13 @@ func normalizeClientIP(raw string) string {
 		return "127.0.0.1"
 	}
 	return trimmed
+}
+
+func (s *Service) verifySMSWithAttemptPersist(_ context.Context, phone string, purpose domain.SMSPurpose, code string) error {
+	trimmedCode := strings.TrimSpace(code)
+	if len(trimmedCode) != 6 {
+		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "验证码格式不正确")
+	}
+	expectedHash := hashSMSCode(phone, purpose, trimmedCode)
+	return s.smsStore.VerifyAndConsume(phone, purpose, expectedHash, smsMaxAttempts, s.now())
 }

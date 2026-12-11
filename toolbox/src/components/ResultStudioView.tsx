@@ -3,22 +3,19 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
-  Check,
   ChevronDown,
-  ChevronRight,
   Clock,
   Columns2,
   Download,
   Maximize2,
   Minimize2,
-  RefreshCw,
-  RotateCcw,
   Sparkles,
-  Wand2,
 } from 'lucide-react';
 import type { ProjectRecord, ProjectSection } from '@/types/domain';
 import { getDefaultExportDir, tauriBridge } from '@/services/tauriBridge';
 import { evaluateRetention } from '@/utils/retention';
+import { ResultFilmstrip } from './result/ResultFilmstrip';
+import { ResultRefinePanel } from './result/ResultRefinePanel';
 
 interface ResultStudioViewProps {
   project: ProjectRecord;
@@ -47,8 +44,6 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
   const [compareOrigin, setCompareOrigin] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportToast, setExportToast] = useState<string | null>(null);
-  const [repaintInstruction, setRepaintInstruction] = useState('');
-  const [traceExpanded, setTraceExpanded] = useState(true);
   const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>({});
 
   const retention = evaluateRetention(project.expiresAt, project.isCachedLocally);
@@ -368,95 +363,12 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
           overflow: 'hidden',
         }}
       >
-        {/* Left 168px: Filmstrip */}
-        <aside
-          style={{
-            borderRight: '1px solid var(--border-hairline)',
-            background: 'var(--bg-surface)',
-            overflowY: 'auto',
-            padding: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-          }}
-        >
-          {[
-            { label: `商品卡 (${heroSections.length})`, items: heroSections },
-            { label: `详情图 (${detailSections.length})`, items: detailSections },
-          ]
-            .filter((g) => g.items.length > 0)
-            .map((group) => (
-              <div key={group.label} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', paddingLeft: 2 }}>
-                  {group.label}
-                </div>
-                {group.items.map((sec) => {
-                  const isSel = sec.id === activeSection?.id;
-                  const ver = sec.versions.find((v) => v.assetId === sec.currentAssetId) ?? sec.versions.at(-1);
-                  return (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      onClick={() => setSelectedId(sec.id)}
-                      style={{
-                        padding: 6,
-                        borderRadius: 12,
-                        border: isSel ? '2px solid var(--brand-primary)' : '1px solid var(--border-hairline)',
-                        background: isSel ? 'var(--brand-pill-bg)' : 'var(--bg-elevated)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                        textAlign: 'left',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
-                        <span className="tabular-nums" style={{ fontWeight: 600 }}>
-                          {sec.orderIndex + 1}. {sec.imageRole === 'catalog_main' ? '主图' : sec.kind === 'HERO' ? '附图' : '详情'}
-                        </span>
-                        {sec.status === 'ready' && <Check size={12} style={{ color: 'var(--semantic-success)' }} />}
-                        {sec.status === 'queued' && <Clock size={12} style={{ color: 'var(--brand-primary)' }} />}
-                        {sec.status === 'generating' && <Sparkles size={12} className="gemini-sparkle-spin" style={{ color: 'var(--brand-primary)' }} />}
-                        {sec.status === 'failed' && <AlertCircle size={12} style={{ color: 'var(--semantic-danger)' }} />}
-                      </div>
-                      <div style={{ width: '100%', aspectRatio: '3 / 4', borderRadius: 8, overflow: 'hidden', background: 'var(--bg-canvas)' }}>
-                        {sec.status === 'queued' ? (
-                          <div
-                            style={{
-                              width: '100%',
-                              height: '100%',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: 4,
-                              padding: 6,
-                              background: 'var(--brand-pill-bg)',
-                              color: 'var(--brand-pill-text)',
-                              fontSize: 11,
-                              fontWeight: 600,
-                            }}
-                          >
-                            <Clock size={16} />
-                            <span className="tabular-nums">
-                              {sec.queuePosition ? `排队第 ${sec.queuePosition} 位` : '排队中'}
-                            </span>
-                          </div>
-                        ) : sec.status === 'generating' ? (
-                          <div className="gemini-shimmer-box" style={{ width: '100%', height: '100%' }} />
-                        ) : ver ? (
-                          <img src={ver.imageUrl} alt={sec.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        ) : (
-                          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: 'var(--text-muted)' }}>
-                            {sec.status === 'failed' ? '失败' : '等待'}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-        </aside>
+        <ResultFilmstrip
+          heroSections={heroSections}
+          detailSections={detailSections}
+          activeSectionId={activeSection?.id}
+          onSelectSection={setSelectedId}
+        />
 
         {/* Center Fluid: 3:4 High-Res Canvas */}
         <main
@@ -691,183 +603,13 @@ export const ResultStudioView: React.FC<ResultStudioViewProps> = ({
           </div>
         </main>
 
-        {/* Right 320px: Refinement & Traceability Panel */}
-        <aside
-          style={{
-            borderLeft: '1px solid var(--border-hairline)',
-            background: 'var(--bg-surface)',
-            padding: 14,
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          {activeSection && (
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>
-              当前：第 {activeSection.orderIndex + 1} 张 ·{' '}
-              {activeSection.imageRole === 'catalog_main'
-                ? '商品卡主图'
-                : activeSection.imageRole === 'catalog_aux'
-                  ? '商品卡附图'
-                  : '富文本详情图'}
-            </div>
-          )}
-
-          {/* Read-only notice card when > 7 days */}
-          {retention.isReadOnly && retention.readonlyBannerText && (
-            <div
-              data-testid="readonly-notice"
-              className="elevated-card"
-              style={{
-                padding: 12,
-                fontSize: 12,
-                lineHeight: '18px',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              {retention.readonlyBannerText}
-            </div>
-          )}
-
-          {activeSection && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, opacity: retention.isReadOnly ? 0.52 : 1 }}>
-              {activeSection.imageRole === 'catalog_main' && (
-                <div className="elevated-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <button
-                    type="button"
-                    disabled={retention.isReadOnly || isActiveBusy}
-                    onClick={() => void runRefine(activeSection.id, 'recompose')}
-                    className="pill-btn"
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      background: 'var(--brand-pill-bg)',
-                      color: 'var(--brand-pill-text)',
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <RefreshCw size={14} className={isActiveBusy ? 'gemini-sparkle-spin' : undefined} />{' '}
-                    {activeSection.status === 'queued'
-                      ? `排队中${activeSection.queuePosition ? ` · 第 ${activeSection.queuePosition} 位` : ''}`
-                      : isActiveBusy
-                        ? '正在精修生成...'
-                        : '换构图重新生成 · 1额度'}
-                  </button>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    保持商品外观与俄语文案，换全新角度与构图
-                  </div>
-                </div>
-              )}
-
-              <div className="elevated-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 12.5 }}>局部微调 / 按要求修改</div>
-                <textarea
-                  rows={3}
-                  disabled={retention.isReadOnly || isActiveBusy}
-                  value={repaintInstruction}
-                  onChange={(e) => setRepaintInstruction(e.target.value)}
-                  placeholder="例如：把背景改为浅灰大理石，保留右侧主体"
-                  style={{
-                    width: '100%',
-                    padding: '7px 9px',
-                    borderRadius: 10,
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-surface)',
-                    resize: 'vertical',
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={retention.isReadOnly || isActiveBusy || !repaintInstruction.trim()}
-                  onClick={() => {
-                    const text = repaintInstruction;
-                    setRepaintInstruction('');
-                    void runRefine(activeSection.id, 'repaint', text);
-                  }}
-                  className="pill-btn"
-                  style={{
-                    width: '100%',
-                    padding: '7px 12px',
-                    background: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <Wand2 size={14} /> 按要求修改 (消耗1额度)
-                </button>
-                <button
-                  type="button"
-                  disabled={retention.isReadOnly || isActiveBusy}
-                  onClick={() => void runRefine(activeSection.id, 'replay')}
-                  className="pill-btn"
-                  style={{
-                    width: '100%',
-                    padding: '7px 12px',
-                    background: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                    fontWeight: 500,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <RotateCcw size={13} /> 按原方案重新生成 (1额度)
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Desensitized Traceability Panel (ZERO prompt) */}
-          {activeSection && (
-            <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
-              <button
-                type="button"
-                onClick={() => setTraceExpanded((v) => !v)}
-                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 600, fontSize: 12.5 }}
-              >
-                <span>商品资料与溯源</span>
-                {traceExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              </button>
-              {traceExpanded && (
-                <div className="tabular-nums" style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, color: 'var(--text-secondary)' }}>
-                  <div>
-                    尺寸：{activeVersion ? `${activeVersion.width}×${activeVersion.height}` : '900×1200'}{' '}
-                    ({activeVersion?.ratioValid !== false ? '3:4 正常' : '比例待人工核对'})
-                  </div>
-                  <div>售卖数量：{activeSection.saleQuantityNote}</div>
-                  <div>参考图：{activeSection.referenceFileNames.join(', ') || '主图锚点'}</div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-                    {activeSection.factsTags.map((tag) => (
-                      <span
-                        key={tag}
-                        style={{
-                          fontSize: 11,
-                          padding: '1px 7px',
-                          borderRadius: 9999,
-                          background: 'var(--bg-elevated)',
-                          border: '1px solid var(--border-hairline)',
-                        }}
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </aside>
+        <ResultRefinePanel
+          activeSection={activeSection}
+          activeVersion={activeVersion}
+          retention={retention}
+          isActiveBusy={isActiveBusy}
+          onRefine={runRefine}
+        />
       </div>
     </div>
   );

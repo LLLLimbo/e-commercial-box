@@ -1,5 +1,5 @@
 use ozon_toolbox_lib::db::Database;
-use ozon_toolbox_lib::models::{CachedAssetRecord, ProjectMirrorRecord};
+use ozon_toolbox_lib::models::CachedAssetRecord;
 use tempfile::tempdir;
 
 #[test]
@@ -9,17 +9,20 @@ fn migrations_are_idempotent_and_create_required_tables() {
 
     let db1 = Database::open(&db_path).expect("first open");
     let tables = db1.list_tables().expect("list tables");
-    for expected in [
-        "local_settings",
-        "local_projects_mirror",
-        "cached_assets",
-        "read_announcements",
-        "auth_fallback_secrets",
-        "schema_migrations",
-    ] {
+    for expected in ["local_settings", "cached_assets", "schema_migrations"] {
         assert!(
             tables.contains(&expected.to_string()),
             "missing table {expected}, found {tables:?}"
+        );
+    }
+    for removed in [
+        "local_projects_mirror",
+        "read_announcements",
+        "auth_fallback_secrets",
+    ] {
+        assert!(
+            !tables.contains(&removed.to_string()),
+            "removed table {removed} should not exist, found {tables:?}"
         );
     }
     drop(db1);
@@ -62,49 +65,30 @@ fn local_settings_supports_global_and_user_scoped_keys() {
 }
 
 #[test]
-fn project_mirror_strictly_isolates_by_user_id() {
+fn fallback_secrets_isolate_by_user_id() {
     let dir = tempdir().expect("create tempdir");
-    let db = Database::open(dir.path().join("projects.db")).expect("open db");
+    let db = Database::open(dir.path().join("secrets.db")).expect("open db");
 
-    let proj_a = ProjectMirrorRecord {
-        project_id: "proj-1".to_string(),
-        user_id: "user-a".to_string(),
-        name: "Thermos 500ml".to_string(),
-        hero_count: 5,
-        detail_count: 2,
-        cover_asset_id: Some("asset-1".to_string()),
-        cloud_expires_at: 2_000_000_000,
-        synced_at: 100,
-    };
-    let proj_b = ProjectMirrorRecord {
-        project_id: "proj-1".to_string(),
-        user_id: "user-b".to_string(),
-        name: "User B Product".to_string(),
-        hero_count: 3,
-        detail_count: 0,
-        cover_asset_id: None,
-        cloud_expires_at: 2_000_000_000,
-        synced_at: 200,
-    };
+    db.upsert_fallback_secret("user-a", "nonce-a", "cipher-a", 100)
+        .expect("upsert a");
+    db.upsert_fallback_secret("user-b", "nonce-b", "cipher-b", 200)
+        .expect("upsert b");
 
-    db.upsert_project_mirror(&proj_a).expect("upsert a");
-    db.upsert_project_mirror(&proj_b).expect("upsert b");
+    let a = db
+        .get_raw_fallback_secret("user-a")
+        .expect("get a")
+        .expect("a present");
+    assert_eq!(a.ciphertext_b64, "cipher-a");
 
-    let list_a = db.list_project_mirrors("user-a").expect("list a");
-    assert_eq!(list_a.len(), 1);
-    assert_eq!(list_a[0].name, "Thermos 500ml");
-
-    let list_b = db.list_project_mirrors("user-b").expect("list b");
-    assert_eq!(list_b.len(), 1);
-    assert_eq!(list_b[0].name, "User B Product");
-
-    // Deleting proj-1 for user-a must NOT delete user-b's proj-1
-    let deleted = db
-        .delete_project_mirror("user-a", "proj-1")
-        .expect("delete a");
-    assert!(deleted);
-    assert!(db.list_project_mirrors("user-a").expect("list a").is_empty());
-    assert_eq!(db.list_project_mirrors("user-b").expect("list b").len(), 1);
+    db.delete_fallback_secret("user-a").expect("delete a");
+    assert!(db
+        .get_raw_fallback_secret("user-a")
+        .expect("get a after delete")
+        .is_none());
+    assert!(db
+        .get_raw_fallback_secret("user-b")
+        .expect("get b intact")
+        .is_some());
 }
 
 #[test]

@@ -109,8 +109,8 @@ func CropNormalized(raw []byte, crop ReferenceCrop) ([]byte, error) {
 	w, h := b.Dx(), b.Dy()
 	left := int(math.Floor(crop.X * float64(w)))
 	top := int(math.Floor(crop.Y * float64(h)))
-	right := minInt(w, int(math.Ceil((crop.X+crop.Width)*float64(w))))
-	bottom := minInt(h, int(math.Ceil((crop.Y+crop.Height)*float64(h))))
+	right := min(w, int(math.Ceil((crop.X+crop.Width)*float64(w))))
+	bottom := min(h, int(math.Ceil((crop.Y+crop.Height)*float64(h))))
 	if right-left < MinCropPixels || bottom-top < MinCropPixels {
 		return nil, ErrCropTooSmall
 	}
@@ -133,8 +133,8 @@ func scaleInside(src image.Image, maxDim int) image.Image {
 		return src
 	}
 	scale := math.Min(float64(maxDim)/float64(w), float64(maxDim)/float64(h))
-	nw := maxInt(1, int(math.Round(float64(w)*scale)))
-	nh := maxInt(1, int(math.Round(float64(h)*scale)))
+	nw := max(1, int(math.Round(float64(w)*scale)))
+	nh := max(1, int(math.Round(float64(h)*scale)))
 	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
 	draw.BiLinear.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
 	return dst

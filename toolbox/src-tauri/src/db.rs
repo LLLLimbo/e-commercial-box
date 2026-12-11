@@ -1,29 +1,19 @@
 use crate::error::{Result, ToolboxError};
-use crate::models::{
-    CachedAssetRecord, LocalSettingEntry, ProjectMirrorRecord, ReadAnnouncementRecord,
-};
+use crate::models::{CachedAssetRecord, LocalSettingEntry, ReadAnnouncementRecord};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
+
+const READ_ANNOUNCEMENTS_KEY: &str = "read_announcements";
+const AUTH_FALLBACK_SECRET_KEY: &str = "auth_fallback_secret";
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS local_settings (
     key        TEXT PRIMARY KEY,
     value      TEXT NOT NULL,
     updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS local_projects_mirror (
-    project_id       TEXT NOT NULL,
-    user_id          TEXT NOT NULL,
-    name             TEXT NOT NULL,
-    hero_count       INTEGER NOT NULL,
-    detail_count     INTEGER NOT NULL,
-    cover_asset_id   TEXT,
-    cloud_expires_at INTEGER NOT NULL,
-    synced_at        INTEGER NOT NULL,
-    PRIMARY KEY (project_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS cached_assets (
@@ -41,23 +31,9 @@ CREATE TABLE IF NOT EXISTS cached_assets (
     PRIMARY KEY (asset_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_cached_assets_project ON cached_assets(user_id, project_id);
-
-CREATE TABLE IF NOT EXISTS read_announcements (
-    user_id         TEXT NOT NULL,
-    announcement_id TEXT NOT NULL,
-    read_at         INTEGER NOT NULL,
-    PRIMARY KEY (user_id, announcement_id)
-);
-
-CREATE TABLE IF NOT EXISTS auth_fallback_secrets (
-    user_id        TEXT PRIMARY KEY,
-    nonce_b64      TEXT NOT NULL,
-    ciphertext_b64 TEXT NOT NULL,
-    updated_at     INTEGER NOT NULL
-);
 "#;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RawFallbackSecret {
     pub user_id: String,
     pub nonce_b64: String,
@@ -203,76 +179,6 @@ impl Database {
         Ok(())
     }
 
-    pub fn upsert_project_mirror(&self, record: &ProjectMirrorRecord) -> Result<()> {
-        if record.user_id.trim().is_empty() || record.project_id.trim().is_empty() {
-            return Err(ToolboxError::InvalidInput(
-                "user_id and project_id are required".into(),
-            ));
-        }
-        let conn = self.lock_conn()?;
-        conn.execute(
-            "INSERT INTO local_projects_mirror (
-                project_id, user_id, name, hero_count, detail_count,
-                cover_asset_id, cloud_expires_at, synced_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(project_id, user_id) DO UPDATE SET
-                name = excluded.name,
-                hero_count = excluded.hero_count,
-                detail_count = excluded.detail_count,
-                cover_asset_id = excluded.cover_asset_id,
-                cloud_expires_at = excluded.cloud_expires_at,
-                synced_at = excluded.synced_at",
-            params![
-                record.project_id,
-                record.user_id,
-                record.name,
-                record.hero_count,
-                record.detail_count,
-                record.cover_asset_id,
-                record.cloud_expires_at,
-                record.synced_at,
-            ],
-        )?;
-        Ok(())
-    }
-
-    pub fn list_project_mirrors(&self, user_id: &str) -> Result<Vec<ProjectMirrorRecord>> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn.prepare(
-            "SELECT project_id, user_id, name, hero_count, detail_count,
-                    cover_asset_id, cloud_expires_at, synced_at
-             FROM local_projects_mirror
-             WHERE user_id = ?1
-             ORDER BY synced_at DESC, project_id ASC",
-        )?;
-        let rows = stmt.query_map(params![user_id], |row| {
-            Ok(ProjectMirrorRecord {
-                project_id: row.get(0)?,
-                user_id: row.get(1)?,
-                name: row.get(2)?,
-                hero_count: row.get(3)?,
-                detail_count: row.get(4)?,
-                cover_asset_id: row.get(5)?,
-                cloud_expires_at: row.get(6)?,
-                synced_at: row.get(7)?,
-            })
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
-        Ok(out)
-    }
-
-    pub fn delete_project_mirror(&self, user_id: &str, project_id: &str) -> Result<bool> {
-        let conn = self.lock_conn()?;
-        let affected = conn.execute(
-            "DELETE FROM local_projects_mirror WHERE user_id = ?1 AND project_id = ?2",
-            params![user_id, project_id],
-        )?;
-        Ok(affected > 0)
-    }
-
     pub fn upsert_cached_asset(&self, record: &CachedAssetRecord) -> Result<()> {
         if record.user_id.trim().is_empty() || record.asset_id.trim().is_empty() {
             return Err(ToolboxError::InvalidInput(
@@ -398,36 +304,30 @@ impl Database {
                 "user_id and announcement_id are required".into(),
             ));
         }
-        let conn = self.lock_conn()?;
-        conn.execute(
-            "INSERT INTO read_announcements (user_id, announcement_id, read_at)
-             VALUES (?1, ?2, ?3)
-             ON CONFLICT(user_id, announcement_id) DO NOTHING",
-            params![user_id, announcement_id, read_at],
-        )?;
+        let mut list = self.list_read_announcements(user_id)?;
+        if list.iter().any(|r| r.announcement_id == announcement_id) {
+            return Ok(());
+        }
+        list.push(ReadAnnouncementRecord {
+            user_id: user_id.to_string(),
+            announcement_id: announcement_id.to_string(),
+            read_at,
+        });
+        list.sort_by_key(|a| std::cmp::Reverse(a.read_at));
+        let json = serde_json::to_string(&list)
+            .map_err(|e| ToolboxError::Database(format!("serialize read announcements: {e}")))?;
+        self.set_setting(READ_ANNOUNCEMENTS_KEY, &json, Some(user_id))?;
         Ok(())
     }
 
     pub fn list_read_announcements(&self, user_id: &str) -> Result<Vec<ReadAnnouncementRecord>> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn.prepare(
-            "SELECT user_id, announcement_id, read_at
-             FROM read_announcements
-             WHERE user_id = ?1
-             ORDER BY read_at DESC",
-        )?;
-        let rows = stmt.query_map(params![user_id], |row| {
-            Ok(ReadAnnouncementRecord {
-                user_id: row.get(0)?,
-                announcement_id: row.get(1)?,
-                read_at: row.get(2)?,
-            })
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
-        Ok(out)
+        let Some(entry) = self.get_setting(READ_ANNOUNCEMENTS_KEY, Some(user_id))? else {
+            return Ok(Vec::new());
+        };
+        let mut list: Vec<ReadAnnouncementRecord> = serde_json::from_str(&entry.value)
+            .map_err(|e| ToolboxError::Database(format!("parse read announcements: {e}")))?;
+        list.sort_by_key(|a| std::cmp::Reverse(a.read_at));
+        Ok(list)
     }
 
     pub fn upsert_fallback_secret(
@@ -437,45 +337,28 @@ impl Database {
         ciphertext_b64: &str,
         updated_at: i64,
     ) -> Result<()> {
-        let conn = self.lock_conn()?;
-        conn.execute(
-            "INSERT INTO auth_fallback_secrets (user_id, nonce_b64, ciphertext_b64, updated_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(user_id) DO UPDATE SET
-                nonce_b64 = excluded.nonce_b64,
-                ciphertext_b64 = excluded.ciphertext_b64,
-                updated_at = excluded.updated_at",
-            params![user_id, nonce_b64, ciphertext_b64, updated_at],
-        )?;
+        let payload = RawFallbackSecret {
+            user_id: user_id.to_string(),
+            nonce_b64: nonce_b64.to_string(),
+            ciphertext_b64: ciphertext_b64.to_string(),
+            updated_at,
+        };
+        let json = serde_json::to_string(&payload)
+            .map_err(|e| ToolboxError::Database(format!("serialize fallback secret: {e}")))?;
+        self.set_setting(AUTH_FALLBACK_SECRET_KEY, &json, Some(user_id))?;
         Ok(())
     }
 
     pub fn get_raw_fallback_secret(&self, user_id: &str) -> Result<Option<RawFallbackSecret>> {
-        let conn = self.lock_conn()?;
-        let row = conn
-            .query_row(
-                "SELECT user_id, nonce_b64, ciphertext_b64, updated_at
-                 FROM auth_fallback_secrets WHERE user_id = ?1",
-                params![user_id],
-                |row| {
-                    Ok(RawFallbackSecret {
-                        user_id: row.get(0)?,
-                        nonce_b64: row.get(1)?,
-                        ciphertext_b64: row.get(2)?,
-                        updated_at: row.get(3)?,
-                    })
-                },
-            )
-            .optional()?;
-        Ok(row)
+        let Some(entry) = self.get_setting(AUTH_FALLBACK_SECRET_KEY, Some(user_id))? else {
+            return Ok(None);
+        };
+        let parsed: RawFallbackSecret = serde_json::from_str(&entry.value)
+            .map_err(|e| ToolboxError::Database(format!("parse fallback secret: {e}")))?;
+        Ok(Some(parsed))
     }
 
     pub fn delete_fallback_secret(&self, user_id: &str) -> Result<()> {
-        let conn = self.lock_conn()?;
-        conn.execute(
-            "DELETE FROM auth_fallback_secrets WHERE user_id = ?1",
-            params![user_id],
-        )?;
-        Ok(())
+        self.delete_setting(AUTH_FALLBACK_SECRET_KEY, Some(user_id))
     }
 }

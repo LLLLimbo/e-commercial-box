@@ -18,7 +18,7 @@ mod tauri_commands {
     use crate::models::{
         AuthTokensPayload, CacheChangeDirResult, CacheCleanupMode, CacheCleanupResult,
         CacheResolveResult, CacheStats, CacheStoreRequest, CachedAssetResult, ExportProjectRequest,
-        ExportResult, LocalSettingEntry, ProjectMirrorRecord, ReadAnnouncementRecord,
+        ExportResult, LocalSettingEntry, ReadAnnouncementRecord,
     };
     use crate::updater::{check_and_install_update, UpdateCheckResult};
     use chrono::Utc;
@@ -136,34 +136,6 @@ mod tauri_commands {
         state
             .cache_manager
             .cleanup(&user_id, mode, None)
-            .map_err(Into::into)
-    }
-
-    #[tauri::command]
-    pub fn project_mirror_upsert(
-        state: State<'_, AppState>,
-        record: ProjectMirrorRecord,
-    ) -> Result<(), CommandError> {
-        state.db.upsert_project_mirror(&record).map_err(Into::into)
-    }
-
-    #[tauri::command]
-    pub fn project_mirror_list(
-        state: State<'_, AppState>,
-        user_id: String,
-    ) -> Result<Vec<ProjectMirrorRecord>, CommandError> {
-        state.db.list_project_mirrors(&user_id).map_err(Into::into)
-    }
-
-    #[tauri::command]
-    pub fn project_mirror_delete(
-        state: State<'_, AppState>,
-        user_id: String,
-        project_id: String,
-    ) -> Result<bool, CommandError> {
-        state
-            .db
-            .delete_project_mirror(&user_id, &project_id)
             .map_err(Into::into)
     }
 

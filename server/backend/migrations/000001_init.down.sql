@@ -1,0 +1,17 @@
+DROP TABLE IF EXISTS admin_audit_logs;
+DROP TABLE IF EXISTS admins;
+DROP TABLE IF EXISTS support_groups;
+DROP TABLE IF EXISTS app_releases;
+DROP TABLE IF EXISTS announcements;
+DROP TABLE IF EXISTS ai_providers;
+DROP TABLE IF EXISTS prompt_templates;
+DROP TABLE IF EXISTS generation_runs;
+DROP TABLE IF EXISTS project_assets;
+DROP TABLE IF EXISTS project_sections;
+DROP TABLE IF EXISTS projects;
+DROP TABLE IF EXISTS quota_ledger;
+DROP TABLE IF EXISTS redemption_codes;
+DROP TABLE IF EXISTS redemption_batches;
+DROP TABLE IF EXISTS packages;
+DROP TABLE IF EXISTS user_sessions;
+DROP TABLE IF EXISTS users;

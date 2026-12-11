@@ -76,7 +76,7 @@ func (r *Repo) ClaimNextPendingRun(ctx context.Context, token string, until time
 		FROM next_run
 		WHERE gr.id = next_run.id
 		RETURNING gr.id, gr.project_id, gr.user_id, gr.idempotency_key, gr.run_type, gr.target_section_id,
-			gr.priority, gr.status, gr.stage, gr.rule_version, gr.frozen_rules, gr.checkpoint,
+			gr.priority, gr.status, gr.stage, gr.rule_version, gr.checkpoint,
 			gr.reserved_quota, gr.deducted_quota, gr.lease_token, gr.lease_until,
 			COALESCE(gr.error_code,''), COALESCE(gr.error_message,''), gr.created_at, gr.updated_at`,
 		token, until,
@@ -155,7 +155,7 @@ func extractCompleteStoryboard(runID string, cpRaw []byte, expected int) (Histor
 		return HistoryStoryboard{}, false
 	}
 	seen := make(map[int]bool, expected)
-	secs := make([]HistorySectionItem, 0, minInt(12, len(cp.ArtDirection.Sections)))
+	secs := make([]HistorySectionItem, 0, min(12, len(cp.ArtDirection.Sections)))
 	for _, s := range cp.ArtDirection.Sections {
 		if s.SectionIndex < 0 || s.SectionIndex >= expected || seen[s.SectionIndex] {
 			return HistoryStoryboard{}, false

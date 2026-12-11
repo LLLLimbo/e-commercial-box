@@ -13,6 +13,7 @@ import (
 	"e-commercial-box/server/backend/internal/config"
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/http/middleware"
+	"e-commercial-box/server/backend/internal/secretbox"
 	"e-commercial-box/server/backend/internal/service/billing"
 	"e-commercial-box/server/backend/internal/store/pg"
 )
@@ -20,18 +21,18 @@ import (
 func TestAES256GCMAPIKeyEncryptionAndMask(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
 	plain := "sk-live-secret-abcdef1234"
-	enc, err := EncryptAPIKey(key, plain)
+	enc, err := secretbox.Encrypt(key, plain)
 	if err != nil {
-		t.Fatalf("EncryptAPIKey error: %v", err)
+		t.Fatalf("Encrypt error: %v", err)
 	}
 	if enc == plain || strings.Contains(enc, plain) {
 		t.Fatalf("encrypted output leaked plaintext")
 	}
-	dec, err := DecryptAPIKey(key, enc)
+	dec, err := secretbox.Decrypt(key, enc)
 	if err != nil || dec != plain {
-		t.Fatalf("DecryptAPIKey mismatch: got %q err=%v", dec, err)
+		t.Fatalf("Decrypt mismatch: got %q err=%v", dec, err)
 	}
-	if got := MaskAPIKey(plain); got != "sk-****1234" {
+	if got := secretbox.Mask(plain); got != "sk-****1234" {
 		t.Fatalf("unexpected mask: %q", got)
 	}
 }
@@ -132,8 +133,8 @@ func TestAdminServiceIntegrationWithPostgres(t *testing.T) {
 		t.Fatalf("insert project failed: %v", err)
 	}
 	if _, err := db.Pool().Exec(ctx, `
-		INSERT INTO generation_runs (id, project_id, user_id, idempotency_key, run_type, status, stage, frozen_rules, reserved_quota, deducted_quota)
-		VALUES ($1, $2, $3, $4, 'create', 'RUNNING', 'GENERATE', '{}'::jsonb, 5, 2)
+		INSERT INTO generation_runs (id, project_id, user_id, idempotency_key, run_type, status, stage, reserved_quota, deducted_quota)
+		VALUES ($1, $2, $3, $4, 'create', 'RUNNING', 'GENERATE', 5, 2)
 	`, runID, projID, userID, "run-idem-"+runID); err != nil {
 		t.Fatalf("insert generation_run failed: %v", err)
 	}
@@ -170,10 +171,14 @@ func TestAdminServiceIntegrationWithPostgres(t *testing.T) {
 		t.Fatalf("expected masked api key, got %q", prov.APIKeyMasked)
 	}
 
-	_, _ = db.Pool().Exec(ctx, `UPDATE ai_providers SET circuit_state = 'OPEN' WHERE id = $1`, prov.ID)
+	metricsStub := &stubProviderMetrics{states: map[string]domain.CircuitState{prov.ID: domain.CircuitOpen}}
+	svc.WithProviderMetrics(metricsStub)
 	resetProv, err := svc.ResetProviderCircuit(ctx, adm.ID, prov.ID)
 	if err != nil || resetProv.CircuitState != domain.CircuitClosed {
 		t.Fatalf("ResetProviderCircuit failed: %+v err=%v", resetProv, err)
+	}
+	if st, _ := metricsStub.GetProviderCircuit(prov.ID); st != domain.CircuitClosed {
+		t.Fatalf("expected stub circuit reset to CLOSED, got %s", st)
 	}
 
 	// 5. Prompts list, update, preview, reset (Rule V14 defaults & composition stage injection)
@@ -231,4 +236,23 @@ func openAdminTestDB(t *testing.T) *pg.DB {
 		t.Fatalf("RunMigrations failed: %v", err)
 	}
 	return db
+}
+
+type stubProviderMetrics struct {
+	states map[string]domain.CircuitState
+}
+
+func (s *stubProviderMetrics) GetProviderCircuit(providerID string) (domain.CircuitState, *time.Time) {
+	if st, ok := s.states[providerID]; ok {
+		return st, nil
+	}
+	return domain.CircuitClosed, nil
+}
+
+func (s *stubProviderMetrics) ResetProviderCircuit(providerID string) {
+	s.states[providerID] = domain.CircuitClosed
+}
+
+func (s *stubProviderMetrics) GetProviderHealth24h(string) (int64, float64) {
+	return 0, 100.0
 }

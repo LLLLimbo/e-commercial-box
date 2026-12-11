@@ -14,8 +14,6 @@
   "dependencies": {
     "@ant-design/icons": "^5.5.1",
     "@ant-design/pro-components": "^2.7.17",
-    "@ant-design/pro-layout": "^7.20.4",
-    "@ant-design/pro-table": "^3.18.4",
     "antd": "^5.22.5",
     "dayjs": "^1.11.13",
     "react": "^18.3.1",

@@ -60,17 +60,3 @@ func mapOrientedCoord(x, y, w, h, orient int) (int, int) {
 		return x, y
 	}
 }
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
