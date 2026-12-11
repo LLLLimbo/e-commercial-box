@@ -70,7 +70,7 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 4. [`toolbox/src-tauri/tauri.conf.json`](../toolbox/src-tauri/tauri.conf.json)
 5. [`server/admin/package.json`](../server/admin/package.json)
 
-### 4.1 自动化脚本 [`scripts/version.mjs`](../scripts/version.mjs)
+### 4.1 自动化脚本 [`scripts/version.mjs`](../scripts/version.mjs) 与 [`scripts/auto-version.mjs`](../scripts/auto-version.mjs)
 
 - **查看当前版本**：
   ```bash
@@ -85,6 +85,10 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
   ```bash
   node scripts/version.mjs set 1.1.0
   ```
+- **预览自动递增计划（基于自上一个 `v*.*.*` Tag 以来的提交）**：
+  ```bash
+  node scripts/auto-version.mjs plan --format text
+  ```
 
 ### 4.2 编译期自动注入（无需手工改动源码）
 
@@ -98,37 +102,56 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 
 ## 5. 标准发版流程（SOP）
 
-### 5.1 常规发版
+### 5.1 推送 `main` 自动发版（默认推荐）
+
+推送到 `main` 分支后，[`.github/workflows/auto-release.yml`](../.github/workflows/auto-release.yml) 会自动执行版本分析与全平台发版：
+
+1. **版本分析（`plan-release`）**：运行 `node scripts/auto-version.mjs plan`，对比 `HEAD` 与上一个已合入 `v*.*.*` Tag 之间的提交记录：
+   - 存在 `BREAKING CHANGE:` / `BREAKING-CHANGE:` 或 `type!:` → 递增 **MAJOR**（`X+1.0.0`）
+   - 存在 `feat:` / `feat(...):` → 递增 **MINOR**（`X.Y+1.0`）
+   - 存在 `fix:` / `perf:` / `refactor:` → 递增 **PATCH**（`X.Y.Z+1`）
+   - 仅存在 `docs:` / `style:` / `test:` / `chore:` / `ci:` / `build:` 等提交，或 `HEAD` 为 `chore(release):` / 包含 `[skip release]` → **跳过自动发版**。
+2. **CI 门禁（`ci`）**：复用 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 执行全量测试与质量门禁。
+3. **版本提交与打 Tag（`tag-release`）**：
+   - 使用 `concurrency: auto-release-main`（`cancel-in-progress: false`）与推送前 `origin/main` SHA 原子校验防止并发覆盖。
+   - 调用 `node scripts/version.mjs set <next>` 同步全部 5 个清单文件，以 `github-actions[bot]` 提交 `chore(release): bump version to vX.Y.Z`，并原子推送 `main` 与带附注 Tag `vX.Y.Z`。
+4. **免 PAT 全平台发版（`release`）**：由于默认 `GITHUB_TOKEN` 推送 Tag 不会触发其他 `on: push.tags` 工作流，`auto-release.yml` 直接通过 `workflow_call` 调用 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（传入新打出的 `vX.Y.Z` Tag 与 `skip_ci: true`），在不重复跑 CI 的前提下完成 `build-server` / `build-admin` / `build-toolbox` 全平台构建与 GitHub Release 发布。
+   - `chore(release): bump version to vX.Y.Z` 提交本身会被 `isReleaseCommit` 识别并跳过，从而彻底避免循环触发。
+
+### 5.2 如何跳过自动发版
+
+- **仅提交文档/测试/杂项/CI**：使用 `docs:`、`style:`、`test:`、`chore:`、`ci:` 等非发布型前缀提交，不会触发发版。
+- **包含功能或修复提交但暂不发版**：在 `HEAD` 提交标题或正文中加入 `[skip release]`（或 `[release skip]`），本次推送将跳过自动发版。注意：被标记 `[skip release]` 的单条提交在计算 Bump 位时也会被忽略，直到后续出现新的可发版提交为止。
+
+### 5.3 手动发版与预发布流程（`v*.*.*` Tag）
+
+当需要发布预发布版（`-alpha.N` / `-beta.N` / `-rc.N`）或精确控制版本号时，沿用手动 Tag 发版（无需依赖自动发版）：
 
 1. 确保 `main` 分支工作区干净，且最新提交已通过 CI。
-2. 在 `main` 上执行版本升级并提交：
+2. 在 `main` 上执行版本升级并提交（提交前缀 `chore(release):` 会自动跳过 `auto-release.yml`，不会重复触发）：
    ```bash
-   node scripts/version.mjs set 1.1.0
+   node scripts/version.mjs set 1.1.0-rc.1
    node scripts/version.mjs check
    git add VERSION toolbox/package.json toolbox/src-tauri/Cargo.toml toolbox/src-tauri/tauri.conf.json server/admin/package.json
-   git commit -m "chore(release): bump version to v1.1.0"
+   git commit -m "chore(release): bump version to v1.1.0-rc.1"
    git push origin main
    ```
-3. 创建带附注的 Git Tag 并推送，触发 `.github/workflows/release.yml`：
+3. 创建带附注的 Git Tag 并推送，直接触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)：
    ```bash
-   git tag -a v1.1.0 -m "Release v1.1.0"
-   git push origin v1.1.0
+   git tag -a v1.1.0-rc.1 -m "Release v1.1.0-rc.1"
+   git push origin v1.1.0-rc.1
    ```
-4. GitHub Actions 自动执行：
-   - `verify-version`：校验 Tag 合法性及与 `VERSION` 和 4 个清单的一致性。
-   - `ci`：完整复用 `.github/workflows/ci.yml`（Go 单测与 PG17/RustFS 集成测试、`ast-metrics`、`cargo test`/`clippy`、前端 `tsc`/单测/构建、发版脚本单测）。
-   - `build-server` & `build-admin` & `build-toolbox`：**仅在 `ci` 全部通过后并发构建**。
-   - `publish-release`：汇总产物生成 `SHA256SUMS.txt`，自动创建/更新 GitHub Release 并生成变更日志（`.github/release.yml`）。
+4. `release.yml` 自动执行 `verify-version` → `ci` → `build-server` & `build-admin` & `build-toolbox` → `publish-release`（汇总生成 `SHA256SUMS.txt`，自动创建/更新 GitHub Release 并生成变更日志 [`.github/release.yml`](../.github/release.yml)）。
 
-### 5.2 补丁与紧急修复（Hotfix）规则
+### 5.4 补丁与紧急修复（Hotfix）规则
 
 - **严禁移动或覆写已发布的正式版 Tag**（如已存在 `v1.1.0`，禁止删改重打）。
-- 所有修复必须递增 `PATCH` 位（如 `v1.1.1`），按标准流程重新提交流水线发布。
+- 所有修复必须递增 `PATCH` 位（如 `v1.1.1`），按自动或手动流程重新提交流水线发布。
 - 如因 CI/网络抖动导致同一 Tag 尚未完成全部资产上传，可直接在 GitHub Actions 重跑对应 Workflow（`publish-release` 使用 `--clobber` 幂等覆盖）。
 
-### 5.3 演练（Dry Run）
+### 5.5 演练（Dry Run）
 
-通过 GitHub Actions 手动触发 `Release` 工作流并勾选 `dry_run: true`，可执行完整的版本校验、CI 门禁与全平台构建验证，但跳过发布 GitHub Release。
+通过 GitHub Actions 手动触发 `Release` 工作流并勾选 `dry_run: true`，可执行完整的版本校验、CI 门禁与全平台构建验证，但跳过发布 GitHub Release（`upload_to_s3` 开关默认 `false`）。
 
 ---
 
@@ -150,7 +173,24 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 
 ---
 
-## 7. 签名 Secrets 与后续 OSS 自动同步预留
+## 7. GitHub Actions Secrets / Variables 与 RustFS 对象存储同步
 
-- **Tauri Ed25519 更新签名**：在仓库 Settings → Secrets and variables → Actions 中配置 `TAURI_SIGNING_PRIVATE_KEY`（与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 如有密码），流水线即自动启用正式签名并产出 `.sig` / `.app.tar.gz` 更新产物；未配置时自动降级为无签名构建以保证安装包可正常产出。
-- **阿里云 OSS 同步**：`.github/workflows/release.yml` 已预留 `upload_to_oss` 开关与占位步骤，后续补充 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` 后即可将上述标准资产同步推送至 `assets/releases/`。
+在仓库 **Settings → Secrets and variables → Actions** 中可配置以下变量与密钥（均支持缺失时优雅降级，不会阻塞基础发版）：
+
+| 类型 | 名称 | 必填 | 用途说明 |
+| :--- | :--- | :--- | :--- |
+| **Variable** | `VITE_API_BASE_URL` | 否 | 桌面客户端生产 API 域名，默认 `https://ecommercialbox.xzg.info` |
+| **Secret** | `TAURI_SIGNING_PRIVATE_KEY` | 否 | Tauri Ed25519 更新签名私钥；配置后生成 `.sig` / `.app.tar.gz` 更新产物，未配置时自动降级为无签名构建 |
+| **Secret** | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 否 | `TAURI_SIGNING_PRIVATE_KEY` 对应的私钥密码（如有） |
+| **Variable** | `ENABLE_S3_RELEASE_SYNC` | 否 | 设为 `true` 时，在 `publish-release` 阶段自动将客户端安装包同步上传至自建 RustFS（`workflow_dispatch` 也可单独勾选 `upload_to_s3`） |
+| **Secret** | `S3_ENDPOINT` | 同步时必填 | 自建 RustFS 服务端点（如 `https://oss.xzg.info`） |
+| **Secret** | `S3_BUCKET` | 同步时必填 | RustFS 存储桶名称（如 `e-commercial-box`） |
+| **Secret** | `S3_ACCESS_KEY` | 同步时必填 | RustFS Access Key |
+| **Secret** | `S3_SECRET_KEY` | 同步时必填 | RustFS Secret Key |
+| **Secret** | `S3_REGION` | 否 | S3 Region，默认 `us-east-1` |
+
+- 当开启同步（`upload_to_s3 == true` 或 `vars.ENABLE_S3_RELEASE_SYNC == 'true'`）且 S3 Secrets 完整时，[`.github/workflows/release.yml`](../.github/workflows/release.yml) 会使用 Path-Style S3 将 `windows-x86_64`、`macos-aarch64`、`macos-x86_64` 客户端安装包及签名产物上传至：
+  ```text
+  assets/releases/{platform}/{version}/{filename}
+  ```
+- 若未开启同步或任一必填 S3 Secret 缺失，流水线会打印提示并自动跳过上传，不影响 GitHub Release 发布。
