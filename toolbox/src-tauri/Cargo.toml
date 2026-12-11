@@ -1,6 +1,6 @@
 [package]
 name = "ozon_toolbox"
-version = "1.0.0"
+version = "1.0.1"
 description = "熊掌柜Ozon工具箱 Desktop Native Layer"
 authors = ["Bear Ozon Toolbox"]
 edition = "2021"

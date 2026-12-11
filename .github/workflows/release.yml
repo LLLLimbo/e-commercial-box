@@ -95,6 +95,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
+          cache-dependency-path: server/backend/go.sum
 
       - name: Ensure Go 1.27.3 toolchain
         run: GOTOOLCHAIN=go1.27.3 go version
@@ -242,16 +243,20 @@ jobs:
           IS_PRERELEASE: ${{ needs.verify-version.outputs.is_prerelease }}
         run: |
           set -euo pipefail
-          EXTRA_ARGS=()
           if [ "$IS_PRERELEASE" = "true" ]; then
-            EXTRA_ARGS+=(--prerelease)
+            node scripts/stage-release-assets.mjs \
+              --platform "$PLATFORM" \
+              --version "$VERSION" \
+              --bundle-dir "toolbox/src-tauri/target/${TARGET}/release/bundle" \
+              --out-dir staged-assets \
+              --prerelease
+          else
+            node scripts/stage-release-assets.mjs \
+              --platform "$PLATFORM" \
+              --version "$VERSION" \
+              --bundle-dir "toolbox/src-tauri/target/${TARGET}/release/bundle" \
+              --out-dir staged-assets
           fi
-          node scripts/stage-release-assets.mjs \
-            --platform "$PLATFORM" \
-            --version "$VERSION" \
-            --bundle-dir "toolbox/src-tauri/target/${TARGET}/release/bundle" \
-            --out-dir staged-assets \
-            "${EXTRA_ARGS[@]}"
 
       - name: Upload staged toolbox installers
         uses: actions/upload-artifact@v4

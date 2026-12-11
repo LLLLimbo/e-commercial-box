@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "熊掌柜Ozon工具箱",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.xiongzhanggui.ozontoolbox",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -30,7 +30,11 @@
       "csp": "default-src 'self'; img-src 'self' asset: https://asset.localhost ozonasset: https: data: blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'",
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/**", "$APPLOCALDATA/**", "$CACHE/**"]
+        "scope": [
+          "$APPDATA/**",
+          "$APPLOCALDATA/**",
+          "$CACHE/**"
+        ]
       }
     }
   },
@@ -51,7 +55,9 @@
         "language": "zh-CN"
       },
       "nsis": {
-        "languages": ["SimpChinese"],
+        "languages": [
+          "SimpChinese"
+        ],
         "displayLanguageSelector": false
       }
     }
