@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -32,6 +33,7 @@ import (
 	"e-commercial-box/server/backend/internal/service/router"
 	"e-commercial-box/server/backend/internal/service/storage"
 	"e-commercial-box/server/backend/internal/store/pg"
+	"e-commercial-box/server/backend/internal/version"
 )
 
 type appServices struct {
@@ -46,6 +48,10 @@ type appServices struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "-version" || os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println(version.Current().String())
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatalf("server exited with error: %v", err)
 	}
@@ -206,7 +212,7 @@ func serveHTTP(ctx context.Context, addr, env string, handler http.Handler) erro
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("backend listening on %s (env=%s)", addr, env)
+		log.Printf("backend listening on %s (env=%s version=%s)", addr, env, version.Version)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

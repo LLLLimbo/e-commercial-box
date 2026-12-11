@@ -9,6 +9,7 @@ import (
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/http/middleware"
 	"e-commercial-box/server/backend/internal/http/response"
+	"e-commercial-box/server/backend/internal/version"
 )
 
 // DBPinger checks PostgreSQL health for readiness probes.
@@ -69,6 +70,7 @@ func healthHandler(db DBPinger) gin.HandlerFunc {
 		response.OK(c, gin.H{
 			"status":   "ok",
 			"postgres": pgStatus,
+			"version":  version.Version,
 		})
 	}
 }

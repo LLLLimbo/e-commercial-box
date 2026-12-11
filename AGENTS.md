@@ -19,7 +19,8 @@
 
 ## CI
 
-Github actions for compiling and building.
+- Github actions for compiling, testing, and releasing.
+- Versioning & Release specification: `docs/versioning-and-release.md` (root `VERSION` is the single source of truth, validated/synced via `node scripts/version.mjs`, automated via `.github/workflows/release.yml` on `v*.*.*` tags).
 
 ## Publish Platform
 

@@ -1,0 +1,318 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate version, run full CI, and build all targets without publishing a GitHub Release"
+        required: true
+        default: false
+        type: boolean
+      upload_to_oss:
+        description: "Reserved toggle for Aliyun OSS upload (keep false until release credentials are provisioned)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-version:
+    name: Verify Release Version & Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate release tag and VERSION single source of truth
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+            node scripts/version.mjs check --tag "$TAG"
+            DRY_RUN="false"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            node scripts/version.mjs check
+            TAG="v$(node scripts/version.mjs print)"
+            DRY_RUN="true"
+          else
+            echo "::error::Release workflow must be triggered from a vX.Y.Z tag (or workflow_dispatch with dry_run=true)."
+            exit 1
+          fi
+
+          VERSION="$(node scripts/version.mjs print)"
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "is_prerelease=$IS_PRERELEASE"
+            echo "dry_run=$DRY_RUN"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release: tag=$TAG version=$VERSION is_prerelease=$IS_PRERELEASE dry_run=$DRY_RUN"
+
+  ci:
+    name: Full CI Gate
+    needs: [verify-version]
+    uses: ./.github/workflows/ci.yml
+
+  build-server:
+    name: Build Server (${{ matrix.goarch }})
+    needs: [verify-version, ci]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        goarch:
+          - amd64
+          - arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Ensure Go 1.27.3 toolchain
+        run: GOTOOLCHAIN=go1.27.3 go version
+
+      - name: Build and package ozon-server (${{ matrix.goarch }})
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          COMMIT="${GITHUB_SHA:0:8}"
+          PKG_DIR="server-pkg-${GOARCH}"
+          mkdir -p "$PKG_DIR" staged-server
+
+          (
+            cd server/backend
+            CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" GOTOOLCHAIN=go1.27.3 go build \
+              -trimpath \
+              -ldflags="-s -w -X e-commercial-box/server/backend/internal/version.Version=${VERSION} -X e-commercial-box/server/backend/internal/version.Commit=${COMMIT} -X e-commercial-box/server/backend/internal/version.BuildTime=${BUILD_TIME}" \
+              -o "../../${PKG_DIR}/ozon-server" \
+              ./cmd/api
+          )
+
+          chmod +x "${PKG_DIR}/ozon-server"
+          if [ "$GOARCH" = "amd64" ]; then
+            OUT="$("./${PKG_DIR}/ozon-server" --version)"
+            echo "$OUT"
+            [[ "$OUT" == *"$VERSION"* ]]
+          fi
+
+          cp -R server/backend/migrations "${PKG_DIR}/migrations"
+          tar -czf "staged-server/ozon-server-${VERSION}-linux-${GOARCH}.tar.gz" -C "$PKG_DIR" .
+
+      - name: Upload server archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-server-linux-${{ matrix.goarch }}
+          path: staged-server/*.tar.gz
+          if-no-files-found: error
+
+  build-admin:
+    name: Build Admin Web Bundle
+    needs: [verify-version, ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build and package admin frontend
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          (
+            cd server/admin
+            npm ci || npm install
+            npm run build
+          )
+          mkdir -p staged-admin
+          tar -czf "staged-admin/ozon-admin-${VERSION}-web.tar.gz" -C server/admin/dist .
+
+      - name: Upload admin archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-admin-web
+          path: staged-admin/*.tar.gz
+          if-no-files-found: error
+
+  build-toolbox:
+    name: Build Toolbox (${{ matrix.platform }})
+    needs: [verify-version, ci]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - platform: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - platform: macos-x86_64
+            os: macos-latest
+            target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: toolbox/src-tauri
+          prefix-key: release-${{ matrix.platform }}
+
+      - name: Install frontend dependencies
+        working-directory: toolbox
+        run: npm ci || npm install
+
+      - name: Build Tauri bundle (signed when TAURI_SIGNING_PRIVATE_KEY secret is configured)
+        working-directory: toolbox
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+          IS_PRERELEASE: ${{ needs.verify-version.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          ARGS=(--target "$TARGET" --verbose)
+
+          # WiX MSI ProductVersion rejects SemVer pre-release identifiers; ship NSIS on Windows pre-releases.
+          if [ "$PLATFORM" = "windows-x86_64" ] && [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--bundles nsis)
+          fi
+
+          if [ "$HAS_SIGNING_KEY" != "true" ]; then
+            trap 'rm -f src-tauri/tauri.nosign.conf.json' EXIT
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > src-tauri/tauri.nosign.conf.json
+            ARGS+=(--config src-tauri/tauri.nosign.conf.json)
+          fi
+
+          npx tauri build "${ARGS[@]}"
+
+      - name: Normalize release asset filenames
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          IS_PRERELEASE: ${{ needs.verify-version.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          node scripts/stage-release-assets.mjs \
+            --platform "$PLATFORM" \
+            --version "$VERSION" \
+            --bundle-dir "toolbox/src-tauri/target/${TARGET}/release/bundle" \
+            --out-dir staged-assets \
+            "${EXTRA_ARGS[@]}"
+
+      - name: Upload staged toolbox installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-toolbox-${{ matrix.platform }}
+          path: staged-assets/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [verify-version, build-server, build-admin, build-toolbox]
+    if: needs.verify-version.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            LC_ALL=C ls -1 | grep -v '^SHA256SUMS\.txt$' | sort | xargs sha256sum > /tmp/SHA256SUMS.txt
+            mv /tmp/SHA256SUMS.txt ./SHA256SUMS.txt
+          )
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.verify-version.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            CREATE_ARGS=(
+              "$TAG"
+              release-assets/*
+              --repo "$GITHUB_REPOSITORY"
+              --title "Release $TAG"
+              --generate-notes
+            )
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              CREATE_ARGS+=(--prerelease --latest=false)
+            else
+              CREATE_ARGS+=(--latest)
+            fi
+            gh release create "${CREATE_ARGS[@]}"
+          fi
+
+      - name: Reserved Aliyun OSS upload placeholder
+        if: ${{ inputs.upload_to_oss == true }}
+        run: |
+          echo "Aliyun OSS auto-upload is paused. Configure OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET and ossutil when ready."

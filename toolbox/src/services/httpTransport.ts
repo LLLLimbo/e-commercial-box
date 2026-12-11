@@ -1,6 +1,6 @@
 import { detectClientPlatform, tauriBridge } from '@/services/tauriBridge';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = __APP_VERSION__;
 
 export interface ApiEnvelope<T> {
   code: string;

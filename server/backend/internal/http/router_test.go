@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,20 @@ func TestRouterHealthzAndMounting(t *testing.T) {
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
 		if w.Code != tc.code {
 			t.Fatalf("%s expected %d, got %d", tc.path, tc.code, w.Code)
+		}
+		if tc.path == "/healthz" {
+			var payload struct {
+				Data struct {
+					Status  string `json:"status"`
+					Version string `json:"version"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("failed to decode /healthz response: %v", err)
+			}
+			if payload.Data.Status != "ok" || payload.Data.Version == "" {
+				t.Fatalf("unexpected /healthz payload: %+v", payload)
+			}
 		}
 	}
 

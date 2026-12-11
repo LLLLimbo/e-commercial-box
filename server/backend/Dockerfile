@@ -7,8 +7,14 @@ RUN apk add --no-cache ca-certificates tzdata
 COPY go.mod go.sum ./
 RUN go mod download
 
+ARG APP_VERSION=dev
+ARG APP_COMMIT=none
+ARG APP_BUILD_TIME=unknown
+
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X e-commercial-box/server/backend/internal/version.Version=${APP_VERSION} -X e-commercial-box/server/backend/internal/version.Commit=${APP_COMMIT} -X e-commercial-box/server/backend/internal/version.BuildTime=${APP_BUILD_TIME}" \
+    -o /out/api ./cmd/api
 
 FROM alpine:3.21
 

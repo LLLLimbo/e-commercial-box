@@ -5,8 +5,22 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  workflow_call:
 
 jobs:
+  version-check:
+    name: Version Consistency & Release Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run release script unit tests
+        run: node --test scripts/release-scripts.test.mjs
+      - name: Verify VERSION consistency across manifests
+        run: node scripts/version.mjs check
+
   backend-test:
     name: Go Unit & PG17/RustFS Integration Tests
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, PawPrint, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
-import { apiClient } from '@/services/apiClient';
+import { apiClient, APP_VERSION } from '@/services/apiClient';
 import { tauriBridge } from '@/services/tauriBridge';
 import type { UserProfile } from '@/types/domain';
 import { makeSvgDataUri } from '@/utils/format';
@@ -184,7 +184,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                   熊掌柜Ozon工具箱
                 </div>
                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>
-                  Bear Ozon AI Desktop Studio · v1.0.0
+                  Bear Ozon AI Desktop Studio · v{APP_VERSION}
                 </div>
               </div>
             </div>

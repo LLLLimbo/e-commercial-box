@@ -16,8 +16,8 @@ e-commercial-box/
 ├── docker-compose.yml                  # 本地容器化开发/测试栈 (PostgreSQL 17 + RustFS + Go API)
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml                      # Go 单测/集成测试 + ast-metrics + Rust test/clippy + 前端构建
-│       └── release-toolbox.yml         # Windows & macOS 双端 Tauri 构建、Ed25519 签名、上传阿里云 OSS
+│       ├── ci.yml                      # Go 单测/集成测试 + ast-metrics + Rust test/clippy + 前端构建 + 版本一致性校验
+│       └── release.yml                 # Tag 触发：先跑全量 CI，再并行构建服务端/管理后台/双端客户端并发布 GitHub Release
 ├── docs/
 │   ├── product-design.md
 │   ├── ui-ux-design.md
@@ -79,8 +79,8 @@ e-commercial-box/
   - `rustfs`: S3 兼容对象存储容器，启动后通过 `s3-init` 容器自动创建开发 Bucket，并配置 `ephemeral/` 前缀 7 天生命周期过期规则（`Expiration: Days=7`），用于全真验证预签名 PUT/GET 与 7 天清理逻辑。
   - `backend`: Go 1.27.3 容器，热重载或标准构建，连接内部网络 `postgres` 与 `rustfs`。
 - **GitHub Actions 流水线**：
-  - `ci.yml`：运行 Go 单元测试 + PostgreSQL/RustFS 容器集成测试、`ast-metrics` 代码复杂度与耦合度门禁、`cargo test` & `cargo clippy`、前端 TypeScript 校验与单测。
-  - `release-toolbox.yml`（暂缓启用自动发版，预留配置）：后续开启时按 Tag 触发 `windows-latest` 与 `macos-latest` 矩阵构建签名并上传至**阿里云 OSS 长期目录** `assets/releases/{version}/`。
+  - `ci.yml`：运行 Go 单元测试 + PostgreSQL/RustFS 容器集成测试、`ast-metrics` 代码复杂度与耦合度门禁、`cargo test` & `cargo clippy`、前端 TypeScript 校验与单测、`VERSION` 一致性校验；支持被 `release.yml` 复用调用。
+  - `release.yml`：监听 `vX.Y.Z`（含 `-(alpha|beta|rc).N` 预发布）Tag，先执行版本校验与完整 CI 门禁，通过后并发构建 `linux-amd64`/`linux-arm64` 服务端压缩包、管理后台构建包及 Windows/macOS 客户端安装包，生成 `SHA256SUMS.txt` 并自动发布至 GitHub Release（预留阿里云 OSS `assets/releases/` 同步钩子）。
 
 ---
 
