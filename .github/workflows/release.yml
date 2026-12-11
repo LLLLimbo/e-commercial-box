@@ -319,7 +319,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [verify-version, build-server, build-admin, build-toolbox]
-    if: needs.verify-version.outputs.dry_run != 'true'
+    if: ${{ !cancelled() && needs.verify-version.result == 'success' && needs.build-server.result == 'success' && needs.build-admin.result == 'success' && needs.build-toolbox.result == 'success' && needs.verify-version.outputs.dry_run != 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
