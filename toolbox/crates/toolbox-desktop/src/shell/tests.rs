@@ -113,10 +113,14 @@ fn filmstrip_follows_keyboard_and_exports_only_active_versions(cx: &mut TestAppC
             d.route(super::Screen::Studio, w, cx);
         });
         w.render_frame(cx);
+        w.simulate_next_frame(cx);
         w.press("left", cx);
         w.render_frame(cx);
         assert_eq!(desktop.read(cx).book.selected_index(), 29);
         assert!(desktop.read(cx).film_scroll.offset().x < px(0.));
+        assert!(w.simulate_next_frame(cx) > 0, "refresh the visible thumbnails after the scroll is applied");
+        w.render_frame(cx);
+        assert_eq!(w.simulate_next_frame(cx), 0, "resting filmstrip should stay idle");
         w.press("right", cx);
         w.render_frame(cx);
         assert_eq!(desktop.read(cx).book.selected_index(), 0);
@@ -287,6 +291,60 @@ fn a_copy_finishing_in_the_background_preserves_the_new_selection_and_text(cx: &
         assert_eq!(desktop.read(cx).book.selected, original);
         assert_eq!(w.find("field-Title").value(), Some("正在编辑"));
         assert!(desktop.read(cx).book.drafts.values().any(|d| d.project_id.as_deref() == Some("copy")));
+    })
+    .unwrap();
+}
+
+fn draft_with_two_images(
+    s: &mut Desk,
+    w: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::Context<Desk>,
+) -> toolbox_core::project::Draft {
+    use toolbox_core::project::Source;
+    s.new_draft(w, cx);
+    let draft = s.book.drafts.get_mut(&s.book.selected).unwrap();
+    draft.sources = vec![Source::remote("one"), Source::remote("two")];
+    s.source_options = true;
+    draft.clone()
+}
+
+#[gpui_kit::test]
+fn rejected_import_keeps_the_current_image_and_panel(cx: &mut TestAppContext) {
+    use super::workflow::Change;
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| {
+            let mut draft = draft_with_two_images(s, w, cx);
+            for index in [None, Some(1)] {
+                s.work_done(Change::Sources(Box::new(draft.clone()), vec!["too large".into()], index), w, cx);
+                assert_eq!(s.project_errors[&draft.id], "too large");
+                assert_eq!(s.book.view().selected_source, 0);
+                assert!(s.source_options);
+            }
+            draft.sources.push(toolbox_core::project::Source::remote("three"));
+            s.work_done(Change::Sources(Box::new(draft), vec!["other file rejected".into()], None), w, cx);
+            assert_eq!(s.book.view().selected_source, 2);
+            assert!(!s.source_options);
+            assert_eq!(s.project_errors[&s.book.selected], "other file rejected");
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn dismissing_an_alert_returns_arrow_keys_to_the_canvas(cx: &mut TestAppContext) {
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| {
+            draft_with_two_images(s, w, cx);
+            s.feedback("test", true);
+        });
+        w.render_frame(cx);
+        w.click("dismiss", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("dismiss").is_none());
+        w.press("right", cx);
+        assert_eq!(desktop.read(cx).book.view().selected_source, 1);
     })
     .unwrap();
 }

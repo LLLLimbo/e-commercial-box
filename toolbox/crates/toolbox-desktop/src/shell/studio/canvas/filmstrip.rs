@@ -70,6 +70,18 @@ impl Desk {
                     .child(text(label, 11.5, color)),
             );
         }
-        row().justify_center().w_full().flex_shrink_0().child(strip)
+        self.film_viewport(strip)
+    }
+
+    fn film_viewport(&self, strip: impl IntoElement) -> Div {
+        // GPUI applies scroll_to_item in prepaint, after the visible thumbnails were picked.
+        let scroll = self.film_scroll.clone();
+        let viewport = move || (scroll.offset().x, scroll.bounds().size.width);
+        let rendered = viewport();
+        row().justify_center().w_full().flex_shrink_0().child(strip).on_children_prepainted(move |_, w, _| {
+            if rendered != viewport() {
+                w.request_animation_frame();
+            }
+        })
     }
 }

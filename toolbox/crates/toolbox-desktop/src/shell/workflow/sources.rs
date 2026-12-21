@@ -105,6 +105,15 @@ impl Desk {
     ) {
         let id = d.id;
         let Some(current) = self.book.drafts.get_mut(&id) else { return };
+        if errors.is_empty() {
+            self.project_errors.remove(&id);
+        } else {
+            self.project_errors.insert(id.clone(), errors.join("  ·  "));
+            if current.sources.len() == d.sources.len() {
+                cx.notify();
+                return;
+            }
+        }
         current.sources = d.sources;
         if current.project_id.is_some() && d.project_id.is_none() {
             current.project_id = None;
@@ -119,11 +128,7 @@ impl Desk {
         let view = view.clone();
         self.save(view);
         self.images.retry();
-        if !errors.is_empty() {
-            self.project_errors.insert(id.clone(), errors.join("  ·  "));
-        } else {
-            self.project_errors.remove(&id);
-        }
+
         if self.book.selected == id {
             self.source_options = false;
             self.film_scroll.scroll_to_item(i);

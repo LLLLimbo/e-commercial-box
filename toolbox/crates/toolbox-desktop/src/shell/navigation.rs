@@ -44,6 +44,14 @@ impl Desk {
     fn alert(&self, message: String, error: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let tone = if error { c.error } else { c.good };
+        let dismiss = self.glyph("dismiss", "关闭", Icon::X, cx, |s, w, cx| {
+            s.root.focus(w, cx);
+            s.notice.clear();
+            s.project_errors.remove(&s.book.selected);
+            cx.notify()
+        });
+        #[cfg(test)]
+        let dismiss = dismiss.test_support();
         row()
             .w_full()
             .mb(px(8.))
@@ -56,11 +64,7 @@ impl Desk {
             .child(
                 text(message, 13., tone).min_w_0().flex_1().max_h(px(88.)).id("alerts").overflow_y_scroll(),
             )
-            .child(self.glyph("dismiss", "关闭", Icon::X, cx, |s, _, cx| {
-                s.notice.clear();
-                s.project_errors.remove(&s.book.selected);
-                cx.notify()
-            }))
+            .child(dismiss)
     }
 
     pub(super) fn cover(&self, id: &str) -> Option<Photo> {
