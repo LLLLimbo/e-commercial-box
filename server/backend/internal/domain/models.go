@@ -22,6 +22,9 @@ const (
 	ReleasePlatformWindowsX64 ReleasePlatform = "windows-x86_64"
 	ReleasePlatformMacOSArm64 ReleasePlatform = "macos-aarch64"
 	ReleasePlatformMacOSX64   ReleasePlatform = "macos-x86_64"
+	ReleaseGPUIWindowsX64     ReleasePlatform = "gpui-windows-x86_64"
+	ReleaseGPUIMacOSArm64     ReleasePlatform = "gpui-macos-aarch64"
+	ReleaseGPUIMacOSX64       ReleasePlatform = "gpui-macos-x86_64"
 )
 
 type SMSPurpose string

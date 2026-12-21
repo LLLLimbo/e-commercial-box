@@ -1,6 +1,9 @@
 use super::*;
 impl Desk {
     pub(in crate::shell) fn load_notices(&mut self) {
+        if self.local_only() {
+            return;
+        }
         let api = self.api.clone().unwrap();
         let user = self.account.as_ref().unwrap().user.clone();
         let storage = self.storage.clone().unwrap();
@@ -16,10 +19,14 @@ impl Desk {
         if self.modal.is_some() {
             return;
         }
-        if let Some(a) =
-            self.panels.notices.iter().find(|a| {
+        if let Some(a) = self
+            .panels
+            .notices
+            .iter()
+            .filter(|a| {
                 (a.level == "urgent" || a.display_mode == "modal") && !self.panels.read.contains(&a.id)
             })
+            .min_by_key(|a| (a.level != "urgent", !a.is_pinned))
         {
             self.modal = Some(Dialog::Notice(a.clone()));
         }
@@ -103,6 +110,12 @@ impl Desk {
 
     pub(super) fn open_support(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.route(Screen::Support, w, cx);
+        self.load_support();
+    }
+    pub(in crate::shell) fn load_support(&mut self) {
+        if self.local_only() {
+            return;
+        }
         self.images.retry();
         let api = self.api.clone().unwrap();
         self.start("support", async move { Ok(Msg::Panel(Change::Support(api.support().await?))) });

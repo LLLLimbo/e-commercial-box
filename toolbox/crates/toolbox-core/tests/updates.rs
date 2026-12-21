@@ -30,7 +30,7 @@ async fn handles_204_raw_json_and_minimum_version_gate() {
         Arc::new(InMemorySecretBackend::default()),
     );
     let api = Api::new(&server.uri(), "macos-aarch64", Arc::new(auth)).unwrap();
-    let route = format!("/api/v1/app/update/macos-aarch64/{VERSION}");
+    let route = format!("/api/v1/app/update/gpui-macos-aarch64/{VERSION}");
     Mock::given(path(route.clone()))
         .respond_with(ResponseTemplate::new(204))
         .up_to_n_times(1)

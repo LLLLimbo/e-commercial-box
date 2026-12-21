@@ -7,9 +7,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +17,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"e-commercial-box/server/backend/internal/config"
 	"e-commercial-box/server/backend/internal/domain"
 	"e-commercial-box/server/backend/internal/http/middleware"
 	"e-commercial-box/server/backend/internal/secretbox"
@@ -84,31 +83,34 @@ func assertZeroPromptLeak(t *testing.T, label string, body string) {
 
 func newOzonClientFixture(t *testing.T) (*gin.Engine, *ozon.Service, string, []byte) {
 	t.Helper()
-	dbURL := os.Getenv("TEST_DATABASE_URL")
-	s3Ep := os.Getenv("TEST_S3_ENDPOINT")
-	if dbURL == "" || s3Ep == "" {
-		t.Skip("TEST_DATABASE_URL or TEST_S3_ENDPOINT not set")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	t.Cleanup(cancel)
-	db, err := pg.NewPool(ctx, dbURL, 4, 1, 5*time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, s3 := openClientTestDeps(t)
 	t.Cleanup(db.Close)
-
-	s3, err := storage.NewS3Adapter(ctx, config.StorageConfig{
-		Provider: config.StorageProviderRustFS, Endpoint: s3Ep, Region: "us-east-1",
-		Bucket: "e-commercial-box", AccessKey: "rustfsadmin", SecretKey: "rustfsadmin",
-		UsePathStyle: true, PresignTTL: 15 * time.Minute, MaxUploadBytes: 20 * 1024 * 1024,
-	})
-	if err != nil {
-		t.Fatal(err)
+	if s3 == nil {
+		t.Skip("TEST_S3_ENDPOINT not set")
 	}
-
+	ctx := t.Context()
 	userID := uuid.NewString()
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO users (id, phone, password_hash) VALUES ($1, $2, 'h')`, userID, "138"+uuid.NewString()[:8])
 
+	t.Cleanup(func() {
+		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id=$1`, userID)
+		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)
+	})
+
+	svc, imgBytes := startOzonFixture(t, db, s3, &mockLedger{avail: 10})
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	v1 := r.Group("/api/v1")
+	authMW := middleware.JWTAuth(staticVerifier{userID: userID})
+	NewProjectHandler(svc, nil).RegisterRoutes(v1, authMW)
+	NewOzonHandler(svc, nil).RegisterRoutes(v1, authMW)
+
+	return r, svc, userID, imgBytes
+}
+
+func startOzonFixture(t *testing.T, db *pg.DB, s3 storage.ObjectStorage, ledger ozon.QuotaLedger) (*ozon.Service, []byte) {
+	t.Helper()
+	ctx := t.Context()
 	aesKey := []byte("0123456789abcdef0123456789abcdef")
 	encKey, _ := secretbox.Encrypt(aesKey, "sk")
 	imgBytes := makePNGBytes(300, 400)
@@ -135,6 +137,7 @@ func newOzonClientFixture(t *testing.T) (*gin.Engine, *ozon.Service, string, []b
 			} else {
 				content = `{"concept":"minimal","palette":["#FFF","#000"],"typography":"sans","sections":[{"sectionIndex":0,"expression":"photo","prompt":"SECRET_DIRECTION_MARKER studio shot","textBlocks":[{"text":"Бутылка 1 шт.","role":"headline"}]}]}`
 			}
+			content = fixtureSections(usrTxt, content)
 			b, _ := json.Marshal(map[string]any{"model": "gpt-6-luna", "choices": []map[string]any{{"finish_reason": "stop", "message": map[string]any{"content": content}}}})
 			_, _ = w.Write(b)
 		case r.URL.Path == "/v1/images/generations":
@@ -154,7 +157,7 @@ func newOzonClientFixture(t *testing.T) (*gin.Engine, *ozon.Service, string, []b
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,priority,weight,max_concurrency,enabled) VALUES ($1,'llm','llm_vision','openai_chat',$2,$3,'gpt-6-luna',1,100,5,true)`, llmID, evoSrv.URL, encKey)
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,extra_config,priority,weight,max_concurrency,enabled) VALUES ($1,'img','image_gen','evolink_tasks',$2,$3,'gpt-image-2.5-flare',$4::jsonb,1,100,5,true)`, imgID, evoSrv.URL, encKey, `{"upload_url":"`+evoSrv.URL+`/upload"}`)
 	gw := router.NewGateway(router.NewPGStore(db.Pool()), aesKey, router.DefaultCircuitConfig(), http.DefaultClient, nil)
-	svc := ozon.NewService(db, s3, gw, &mockLedger{avail: 10}, http.DefaultClient).WithQueueConfig(ozon.QueueConfig{
+	svc := ozon.NewService(db, s3, gw, ledger, http.DefaultClient).WithQueueConfig(ozon.QueueConfig{
 		Workers: 2, PollInterval: 20 * time.Millisecond, MaxActiveRunsPerUser: 5,
 	})
 	_ = svc.EnsureSeeded(ctx)
@@ -164,18 +167,8 @@ func newOzonClientFixture(t *testing.T) (*gin.Engine, *ozon.Service, string, []b
 		wCancel()
 		svc.WaitQueueWorkers(5 * time.Second)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id IN ($1,$2)`, llmID, imgID)
-		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id=$1`, userID)
-		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)
 	})
-
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	v1 := r.Group("/api/v1")
-	authMW := middleware.JWTAuth(staticVerifier{userID: userID})
-	NewProjectHandler(svc, nil).RegisterRoutes(v1, authMW)
-	NewOzonHandler(svc, nil).RegisterRoutes(v1, authMW)
-
-	return r, svc, userID, imgBytes
+	return svc, imgBytes
 }
 
 func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
@@ -279,5 +272,49 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 
 func jsonNum(n int) string {
 	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+// Keep the fake planner and art director aligned with the actual request size.
+func fixtureSections(request, response string) string {
+	type slot struct{ Kind string }
+	var input struct {
+		SectionSlots         []slot
+		Context              struct{ SectionSlots []slot }
+		ExpectedSectionCount int
+	}
+	if json.Unmarshal([]byte(request), &input) != nil {
+		return response
+	}
+	slots := input.SectionSlots
+	if len(slots) == 0 {
+		slots = input.Context.SectionSlots
+	}
+	count := max(len(slots), input.ExpectedSectionCount)
+	if count <= 1 {
+		return response
+	}
+	var result map[string]any
+	if json.Unmarshal([]byte(response), &result) != nil {
+		return response
+	}
+	sections, ok := result["sections"].([]any)
+	if !ok || len(sections) != 1 {
+		return response
+	}
+	template := sections[0].(map[string]any)
+	roles := []string{"usage_scene", "feature_benefit", "spec_and_contents", "detail_closeup"}
+	for i := 1; i < count; i++ {
+		next := maps.Clone(template)
+		if i < len(slots) {
+			next["kind"] = slots[i].Kind
+			next["shotRole"] = roles[(i-1)%len(roles)]
+		} else {
+			next["sectionIndex"] = i
+		}
+		sections = append(sections, next)
+	}
+	result["sections"] = sections
+	b, _ := json.Marshal(result)
 	return string(b)
 }

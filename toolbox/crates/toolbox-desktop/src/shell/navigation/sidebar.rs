@@ -87,11 +87,15 @@ impl Desk {
                 s.open_wallet(w, cx)
             });
         if !slim {
-            let value = self.quota.map(|q| q.available_quota.to_string()).unwrap_or_else(|| "同步中".into());
+            let value = if self.local_only() {
+                "离线".into()
+            } else {
+                self.quota.map(|q| q.available_quota.to_string()).unwrap_or_else(|| "同步中".into())
+            };
             wallet =
                 wallet.child(space()).child(text(value, 13., c.primary).font_weight(FontWeight::SEMIBOLD));
         }
-        let phone = self.profile.as_ref().map(Profile::masked_phone).unwrap_or_default();
+        let phone = self.profile.as_ref().map(Profile::masked_phone).unwrap_or_else(|| "本机工作区".into());
         let mut bottom = row().gap(px(4.)).h(px(46.)).flex_shrink_0();
         if !slim {
             bottom = bottom

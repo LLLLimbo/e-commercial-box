@@ -1,7 +1,7 @@
 use super::{Api, ApiError, Result, VERSION};
 use crate::models::AuthTokensPayload;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::time::Duration;
 use tokio::task::spawn_blocking;
 
@@ -26,6 +26,13 @@ impl Profile {
             "已登录".into()
         }
     }
+}
+
+/// A local session has a device credential but no access to authenticated requests.
+pub enum Resume {
+    SignedOut,
+    Online(Profile),
+    Local(String),
 }
 
 #[derive(Deserialize)]
@@ -65,17 +72,29 @@ impl Api {
         self.persist(session, &mut slot).await
     }
 
-    pub async fn restore(&self) -> Result<Option<Profile>> {
+    pub async fn restore(&self) -> Result<Resume> {
         let mut slot = self.tokens.lock().await;
-        let auth = self.auth.clone();
-        let Some(saved) = spawn_blocking(move || auth.load_tokens(None)).await?? else { return Ok(None) };
-        *slot = Some(saved);
-        self.refresh(&mut slot).await.map(Some)
+        if slot.is_none() {
+            let auth = self.auth.clone();
+            *slot = spawn_blocking(move || auth.load_tokens(None)).await??;
+        }
+        let Some(saved) = slot.as_mut() else { return Ok(Resume::SignedOut) };
+        let id = saved.user_id.clone();
+        saved.access_token = None;
+        match self.refresh(&mut slot).await {
+            Ok(user) => Ok(Resume::Online(user)),
+            Err(ApiError::Network | ApiError::Upgrade | ApiError::Rejected { status: 500..=599, .. }) => {
+                Ok(Resume::Local(id))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub(super) async fn access(&self) -> Result<String> {
         self.check()?;
-        self.tokens.lock().await.as_ref().and_then(|s| s.access_token.clone()).ok_or(ApiError::Expired)
+        let slot = self.tokens.lock().await;
+        let saved = slot.as_ref().ok_or(ApiError::Expired)?;
+        saved.access_token.clone().ok_or(ApiError::Network)
     }
 
     pub(super) async fn refresh_if_needed(&self, observed: &str) -> Result<String> {
@@ -122,31 +141,6 @@ impl Api {
                 .send()
                 .await;
         }
-        Ok(())
-    }
-
-    pub async fn send_sms(&self, phone: &str, register: bool) -> Result<u64> {
-        let result: Value = self
-            .auth_call(
-                "/auth/sms/send",
-                json!({"phone":phone.trim(),
-            "purpose":if register{"register"}else{"reset_password"}}),
-            )
-            .await?;
-        Ok(result["cooldownSeconds"].as_u64().unwrap_or(60))
-    }
-
-    pub async fn reset_password(&self, phone: &str, sms: &str, new: &str) -> Result<()> {
-        self.auth_call::<Value>(
-            "/auth/password/reset",
-            json!({"phone":phone.trim(),"smsCode":sms.trim(),"newPassword":new}),
-        )
-        .await?;
-        Ok(())
-    }
-    pub async fn change_password(&self, old: &str, new: &str) -> Result<()> {
-        self.post::<Value>("/auth/password/change", json!({"oldPassword":old,"newPassword":new}), None)
-            .await?;
         Ok(())
     }
 }

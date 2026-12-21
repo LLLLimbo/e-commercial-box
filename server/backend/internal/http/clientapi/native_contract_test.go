@@ -2,40 +2,113 @@ package clientapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	httpapi "e-commercial-box/server/backend/internal/http"
+	"e-commercial-box/server/backend/internal/http/middleware"
+	"e-commercial-box/server/backend/internal/service/billing"
+	"e-commercial-box/server/backend/internal/store/pg"
 )
 
-// TestNativeDesktopContract connects the actual Rust client to the Gin routes.
-// Only authentication, the quota ledger and upstream model calls are fixtures.
+// TestNativeDesktopContract uses the application routes, PostgreSQL and RustFS.
+// SMS delivery and external AI providers are isolated test doubles.
 func TestNativeDesktopContract(t *testing.T) {
 	if os.Getenv("TOOLBOX_TEST_NATIVE") != "1" {
 		t.Skip("set TOOLBOX_TEST_NATIVE=1 for the cross-language integration test")
 	}
-	r, _, user, _ := newOzonClientFixture(t)
-	r.POST("/api/v1/auth/login", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"code": "OK", "data": gin.H{
-			"user":        gin.H{"id": user, "phone": "13800000000", "availableQuota": 10, "frozenQuota": 0, "totalGenerated": 0},
-			"accessToken": "tok", "refreshToken": "fixture",
-		}})
+	db, store := openClientTestDeps(t)
+	t.Cleanup(db.Close)
+	if store == nil {
+		t.Fatal("RustFS is required for the native contract")
+	}
+	sessions, sms, ledger, ops := clientTestServices(t, db, store)
+	phone := fmt.Sprintf("138%08d", uuid.New().ID()%100000000)
+	var used bool
+	if err := db.Pool().QueryRow(t.Context(), "SELECT EXISTS(SELECT id FROM users WHERE phone=$1)", phone).Scan(&used); err != nil || used {
+		t.Fatal("expected an unused test account")
+	}
+	t.Cleanup(func() { removeContractUser(t, db, phone) })
+	code := contractCode(t, db, ledger)
+	ozon, _ := startOzonFixture(t, db, store, ledger.OzonAdapter())
+	r := httpapi.NewRouter(httpapi.RouterDeps{
+		Mode: gin.TestMode, DB: db, VersionProvider: ops,
+		MountClientRoutes: func(rg *gin.RouterGroup) {
+			auth := middleware.JWTAuth(sessions)
+			idem := middleware.Idempotency(middleware.NewMemoryIdempotencyStore(), 24*time.Hour, true)
+			NewAuthHandler(sessions).RegisterRoutes(rg, auth)
+			NewQuotaHandler(ledger, idem).RegisterRoutes(rg, auth)
+			NewOpsHandler(ops).RegisterRoutes(rg, auth)
+			NewProjectHandler(ozon, idem).RegisterRoutes(rg, auth)
+			NewOzonHandler(ozon, idem).RegisterRoutes(rg, auth)
+		},
 	})
+	w := doJSONReq(t, r, http.MethodPost, "/api/v1/auth/sms/send", gin.H{"phone": phone, "purpose": "register"}, nil)
+	if w.Code != http.StatusOK || len(sms.MockSent()) != 1 {
+		t.Fatal("missing test verification code")
+	}
 	server := httptest.NewServer(r)
 	defer server.Close()
-
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "cargo", "test", "--locked", "-p", "toolbox-core", "--test", "server", "--", "--ignored", "--nocapture")
 	cmd.Dir = "../../../../../toolbox"
-	cmd.Env = append(os.Environ(), "TOOLBOX_TEST_ORIGIN="+server.URL)
+	cmd.Env = append(os.Environ(), "TOOLBOX_TEST_ORIGIN="+server.URL,
+		"TOOLBOX_TEST_PHONE="+phone, "TOOLBOX_TEST_CODE="+code, "TOOLBOX_TEST_SMS="+sms.MockSent()[0].Code)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("native desktop contract failed (%v)\n%s", err, output)
 	}
 	t.Logf("%s", output)
+}
+
+func contractCode(t *testing.T, db *pg.DB, ledger *billing.Service) string {
+	t.Helper()
+	pkg, err := ledger.CreatePackage(t.Context(), billing.CreatePackageRequest{
+		Name: "Native " + uuid.NewString(), DisplayPriceCents: 100, QuotaAmount: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, sql := range []string{
+			"DELETE FROM redemption_codes WHERE batch_id IN (SELECT id FROM redemption_batches WHERE package_id = $1)",
+			"DELETE FROM redemption_batches WHERE package_id = $1",
+			"DELETE FROM packages WHERE id=$1",
+		} {
+			if _, err := db.Pool().Exec(context.Background(), sql, pkg.ID); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	batch, err := ledger.GenerateBatch(t.Context(), billing.GenerateBatchRequest{
+		PackageID: pkg.ID, BatchName: "native", TotalCount: 1, CreatedBy: uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(batch.CSVContent), "\n")
+	return strings.Split(lines[1], ",")[3]
+}
+
+func removeContractUser(t *testing.T, db *pg.DB, phone string) {
+	t.Helper()
+	for _, sql := range []string{
+		"DELETE FROM quota_ledger WHERE user_id IN (SELECT id FROM users WHERE phone=$1)",
+		"DELETE FROM projects WHERE user_id IN (SELECT id FROM users WHERE phone=$1)",
+		"DELETE FROM users WHERE phone=$1",
+	} {
+		if _, err := db.Pool().Exec(context.Background(), sql, phone); err != nil {
+			t.Error(err)
+		}
+	}
 }

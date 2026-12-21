@@ -1,7 +1,7 @@
 import React from 'react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -128,6 +128,32 @@ describe('Admin console core pages', () => {
     });
   }, 15000);
 
+  it('keeps the native package and signature tied to the selected target', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ReleasesPage />, '/releases');
+    await user.click(await screen.findByRole('button', { name: /新增版本元数据/ }));
+    await user.click(await screen.findByText('Tauri · Windows (x64)'));
+    await user.click(await screen.findByText('GPUI · macOS (Apple Silicon)'));
+    expect(await screen.findByText(/支持 .pkg/)).toBeInTheDocument();
+    expect(screen.getByText(/GPUI Minisign/)).toBeInTheDocument();
+    const key = screen.getByPlaceholderText('assets/releases/gpui-macos-aarch64/1.0.0/...');
+    await user.type(key, 'sample.pkg');
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByText('GPUI · macOS (Apple Silicon)'));
+    await user.click(await screen.findByText('GPUI · Windows (x64)'));
+    expect(screen.getByPlaceholderText('assets/releases/gpui-windows-x86_64/1.0.0/...')).toHaveValue('');
+  }, 15000);
+
+  it('prefills the selected release channel for a new draft', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ReleasesPage />, '/releases');
+    await user.click(await screen.findByText('全部平台'));
+    await user.click(await screen.findByText('GPUI · macOS (Intel)'));
+    await user.click(screen.getByRole('button', { name: /新增版本元数据/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByPlaceholderText('assets/releases/gpui-macos-x86_64/1.0.0/...')).toBeInTheDocument();
+  }, 15000);
+
   it('opens check-update simulator modal on ReleasesPage', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ReleasesPage />, '/releases');
@@ -135,8 +161,11 @@ describe('Admin console core pages', () => {
     await screen.findByText('v1.0.1');
     await user.click(screen.getByRole('button', { name: /测试更新检测/ }));
     expect(
-      await screen.findByText('测试客户端更新检测（Tauri v2 Updater 模拟）'),
+      await screen.findByText('测试客户端更新检测'),
     ).toBeInTheDocument();
+    expect(screen.getByText('gpui-windows-x86_64')).toBeInTheDocument();
+    expect(screen.getByText('gpui-macos-aarch64')).toBeInTheDocument();
+    expect(screen.getByText('gpui-macos-x86_64')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /执行检测模拟/ }));
     expect(await screen.findByText('触发 426 强制升级')).toBeInTheDocument();
   }, 15000);

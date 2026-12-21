@@ -15,13 +15,14 @@ impl Desk {
         let p = self.book.project().cloned();
         let mut row = row().w_full().items_stretch().gap(px(12.));
         let id = self.book.selected.clone();
-        let waiting = self.book.runs.waiting(&id).cloned();
-        let run = self.book.runs.latest(&id).cloned();
+        let waiting = self.book.runs.waiting(&id).filter(|_| !self.local_only()).cloned();
+        let run = self.book.runs.latest(&id).filter(|_| !self.local_only()).cloned();
         let canvas = if let Some(r) = &waiting
             && r.status == Status::WaitingPrompts
         {
             self.copy_list(r, cx)
         } else if self.book.layout == Mode::Set
+            && !self.original_only()
             && let Some(p) = &p
         {
             self.album(p, w, cx)
@@ -171,6 +172,8 @@ impl Desk {
         let expired = self.book.project().is_some_and(|p| !p.writable(Utc::now()));
         let msg = if local {
             "找不到原图，请重新定位"
+        } else if self.local_only() {
+            "这张图未保存在本机"
         } else if expired {
             "云端已到期，本机没有副本"
         } else {
@@ -181,6 +184,8 @@ impl Desk {
             card = card.child(self.button("relocate", "重新定位", Tone::Selected, cx, |s, w, cx| {
                 s.choose_sources(Some(s.book.view().selected_source), w, cx)
             }));
+        } else if self.local_only() {
+            card = card.child(c.hint("可以查看已缓存的其他图片。"));
         } else if !expired {
             card =
                 card.child(self.button("retry-download", "重新下载", Tone::Selected, cx, |s, _, cx| {

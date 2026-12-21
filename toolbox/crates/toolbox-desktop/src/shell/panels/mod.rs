@@ -29,6 +29,7 @@ pub(super) enum Change {
     Support(Vec<Support>),
     Cache(CacheStats, HashSet<String>, Option<String>),
     Update(Option<Release>, bool),
+    UpdateUnavailable(bool),
     Installer(PathBuf),
     LoggedOut,
     PasswordChanged,
@@ -41,6 +42,9 @@ impl Desk {
         let c = self.c;
         let tabs = self.panel_tabs(cx);
         let content = match self.screen {
+            _ if self.local_only() && self.screen != Screen::Settings => {
+                col().gap(px(12.)).child(c.title("此功能需要联网")).child(c.hint("重新连接后即可使用。"))
+            }
             Screen::Wallet => self.wallet(w, cx),
             Screen::Password => self.password(w, cx),
             Screen::Inbox => self.inbox(cx),
@@ -90,6 +94,13 @@ impl Desk {
                 }
             }
             Change::Update(value, manual) => self.update_checked(value, manual),
+            Change::UpdateUnavailable(manual) => {
+                self.panels.release = None;
+                self.panels.update_note = "暂时无法检查更新，请稍后再试。".into();
+                if manual && self.modal.is_none() {
+                    self.feedback(self.panels.update_note.clone(), true);
+                }
+            }
             Change::Installer(path) => self.install(path, cx),
             Change::LoggedOut => self.signed_out(w, cx),
             Change::PasswordChanged => {

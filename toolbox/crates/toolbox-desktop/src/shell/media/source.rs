@@ -38,7 +38,7 @@ impl Photo {
         }
     }
 
-    pub(super) async fn fetch(
+    pub(in crate::shell) async fn fetch(
         &self,
         api: Arc<Api>,
         storage: Storage,

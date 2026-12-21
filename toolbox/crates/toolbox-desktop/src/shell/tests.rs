@@ -4,8 +4,21 @@ use gpui_kit::{base::Root, test::TestWindowExt};
 use std::sync::Arc;
 use toolbox_core::error::ToolboxError;
 
+#[test]
+fn icons_are_embedded_even_when_run_away_from_the_build_machine() {
+    use gpui_kit::{
+        AssetSource,
+        assets::{AllAssets, IconName},
+    };
+    for icon in [IconName::PawPrint, IconName::ChevronRight, IconName::Settings] {
+        let data = AllAssets.load(&icon.path()).unwrap().unwrap();
+        assert!(matches!(data, std::borrow::Cow::Borrowed(_)), "{icon:?}");
+    }
+}
+
 fn surface(cx: &mut TestAppContext, width: f32, height: f32) -> (AnyWindowHandle, Entity<Desk>) {
     cx.update(gpui_kit::init);
+    cx.update(super::commands::init);
     let runtime =
         Arc::new(tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap());
     let mut desk = None;
@@ -76,4 +89,204 @@ fn dragged_image_stays_inside_the_viewport_at_any_zoom() {
     assert_eq!(limit_offset(frame, 0.75, 2., max), point(px(50.), px(-300.)));
     assert_eq!(limit_offset(frame, 0.75, 1., max), point(px(0.), px(0.)));
     assert_eq!(limit_offset(frame, 2., 1.25, max), point(px(100.), px(0.)));
+}
+
+#[gpui_kit::test]
+fn filmstrip_follows_keyboard_and_exports_only_active_versions(cx: &mut TestAppContext) {
+    use chrono::{Duration, Utc};
+    use serde_json::json;
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    let sections:Vec<_>=(0..30).map(|i| json!({
+        "id": format!("s{i}"), "orderIndex":i, "kind":if i<10{"HERO"}else{"DETAIL"},
+        "versions":[{"id":format!("old{i}"),"versionNumber":1},{"id":format!("live{i}"),"versionNumber":2}],
+        "currentAssetId":format!("live{i}")
+    })).collect();
+    let project = serde_json::from_value(json!({
+        "id":"p", "name":"测试商品", "heroCount":10, "detailCount":20,
+        "expiresAt":Utc::now()+Duration::days(5), "sections":sections
+    }))
+    .unwrap();
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |d, cx| {
+            d.book.receive(project);
+            d.book.select("p");
+            d.route(super::Screen::Studio, w, cx);
+        });
+        w.render_frame(cx);
+        w.press("left", cx);
+        w.render_frame(cx);
+        assert_eq!(desktop.read(cx).book.selected_index(), 29);
+        assert!(desktop.read(cx).film_scroll.offset().x < px(0.));
+        w.press("right", cx);
+        w.render_frame(cx);
+        assert_eq!(desktop.read(cx).book.selected_index(), 0);
+        assert_eq!(desktop.read(cx).film_scroll.offset().x, px(0.));
+        desktop.update(cx, |d, _| d.book.preview = Some("old0".into()));
+        w.press(shortcut("ctrl-e", "cmd-e"), cx);
+        assert!(matches!(desktop.read(cx).modal, Some(super::Dialog::Export)));
+        let export = desktop.read(cx).delivery.as_ref().unwrap();
+        assert_eq!(export.items.len(), 30);
+        assert_eq!(export.items[0].asset_id, "live0");
+        assert_eq!(export.versions[0], "01 · V2");
+    })
+    .unwrap();
+}
+
+fn shortcut(pc: &'static str, mac: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") { mac } else { pc }
+}
+
+#[gpui_kit::test]
+fn new_product_is_a_window_command_only_in_an_unobstructed_workspace(cx: &mut TestAppContext) {
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    cx.update_window(handle, |_, w, cx| {
+        let new = shortcut("ctrl-n", "cmd-n");
+        w.render_frame(cx);
+        w.press(new, cx);
+        assert!(desktop.read(cx).book.drafts.is_empty());
+        desktop.update(cx, |s, cx| s.new_draft(w, cx));
+        w.render_frame(cx);
+        let first = desktop.read(cx).book.selected.clone();
+        w.press(new, cx);
+        w.render_frame(cx);
+        assert_ne!(desktop.read(cx).book.selected, first);
+        desktop.update(cx, |s, cx| {
+            s.modal = Some(super::Dialog::Logout);
+            cx.notify()
+        });
+        w.render_frame(cx);
+        w.press(new, cx);
+        assert_eq!(desktop.read(cx).book.drafts.len(), 2);
+        assert!(matches!(desktop.read(cx).modal, Some(super::Dialog::Logout)));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn confirmation_keeps_keys_away_from_the_underlying_form(cx: &mut TestAppContext) {
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| s.new_draft(w, cx));
+        w.render_frame(cx);
+        w.click("field-Title", cx);
+        assert!(desktop.read(cx).typing(w, cx));
+        desktop.update(cx, |s, cx| {
+            s.modal = Some(super::Dialog::Logout);
+            cx.notify()
+        });
+        w.render_frame(cx);
+        assert!(!desktop.read(cx).typing(w, cx));
+        for key in ["tab", "tab", "tab", "shift-tab"] {
+            w.press(key, cx);
+            w.render_frame(cx);
+            let trap = gpui_kit::base::active_focus_trap(w, cx).expect("modal should own keyboard focus");
+            assert!(trap.contains_focused(w, cx));
+        }
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(desktop.read(cx).modal.is_none());
+        assert!(desktop.read(cx).typing(w, cx));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn missing_information_keeps_the_original_in_view_until_results_arrive(cx: &mut TestAppContext) {
+    use serde_json::json;
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    let project = serde_json::from_value(json!({
+        "id":"p","name":"商品","heroCount":2,
+        "assets":[{"id":"src","kind":"source_main"}],
+        "sections":[{"id":"s0","orderIndex":0},{"id":"s1","orderIndex":1}]
+    }))
+    .unwrap();
+    let waiting = serde_json::from_value(json!({
+        "id":"r","projectId":"p","runType":"create","status":"WAITING_INPUT","updatedAt":chrono::Utc::now()
+    }))
+    .unwrap();
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |d, cx| {
+            d.book.receive(project);
+            d.book.runs.apply(waiting);
+            d.book.select("p");
+            d.route(super::Screen::Studio, w, cx);
+        });
+        w.render_frame(cx);
+        w.press("right", cx);
+        assert_eq!(desktop.read(cx).book.selected_index(), 0);
+        assert!(desktop.read(cx).form.contains_key(&Field::Answer));
+        assert!(w.find("skip").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn urgent_announcement_precedes_regular_modal_and_is_acknowledged_once(cx: &mut TestAppContext) {
+    use super::panels::Change;
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    let items = ["info", "urgent"]
+        .map(|level| {
+            serde_json::from_value(serde_json::json!({
+                "id":level,"displayMode":"modal","title":level,"bodyMd":"内容","level":level
+            }))
+            .unwrap()
+        })
+        .to_vec();
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| {
+            s.new_draft(w, cx);
+            s.panel_done(Change::Notices(items.clone(), Default::default()), w, cx)
+        });
+        w.render_frame(cx);
+        w.press("escape", cx);
+        assert!(matches!(&desktop.read(cx).modal,Some(super::Dialog::Notice(a)) if a.id=="urgent"));
+        w.click("acknowledge", cx);
+        assert!(matches!(&desktop.read(cx).modal,Some(super::Dialog::Notice(a)) if a.id=="info"));
+        w.render_frame(cx);
+        w.click("acknowledge", cx);
+        desktop.update(cx, |s, cx| s.panel_done(Change::Notices(items, Default::default()), w, cx));
+        assert!(desktop.read(cx).modal.is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn withdrawn_update_cannot_leave_an_old_installer_available(cx: &mut TestAppContext) {
+    use super::panels::Change;
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    let release = serde_json::from_value(serde_json::json!({
+        "version":"10.1.0", "url":"https://example.org/installer.exe", "signature":"sample"
+    }))
+    .unwrap();
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| {
+            s.panel_done(Change::Update(Some(release), true), w, cx);
+            assert!(s.panels.release.is_some());
+            s.panel_done(Change::Update(None, true), w, cx);
+            assert!(s.panels.release.is_none());
+            assert!(s.modal.is_none());
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_copy_finishing_in_the_background_preserves_the_new_selection_and_text(cx: &mut TestAppContext) {
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| s.new_draft(w, cx));
+        w.render_frame(cx);
+        w.click("field-Title", cx);
+        w.input("正在编辑", cx);
+        let original = desktop.read(cx).book.selected.clone();
+        desktop.update(cx, |s, cx| {
+            let copy = super::Project { id: "copy".into(), name: "副本".into(), ..Default::default() };
+            s.work_done(super::workflow::Change::Cloned("older".into(), Box::new(copy)), w, cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(desktop.read(cx).book.selected, original);
+        assert_eq!(w.find("field-Title").value(), Some("正在编辑"));
+        assert!(desktop.read(cx).book.drafts.values().any(|d| d.project_id.as_deref() == Some("copy")));
+    })
+    .unwrap();
 }

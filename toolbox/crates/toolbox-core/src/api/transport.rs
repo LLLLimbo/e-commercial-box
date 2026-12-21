@@ -4,13 +4,14 @@ impl Api {
         self.client
             .request(method, format!("{}{path}", self.base))
             .header("X-Client-Platform", &self.platform)
+            .header("X-Client-Channel", "gpui")
             .header("X-Client-Version", VERSION)
     }
 
     pub(super) async fn auth_call<T: DeserializeOwned>(&self, path: &str, data: Value) -> Result<T> {
         self.check()?;
-        let res =
-            self.request(Method::POST, path).json(&data).timeout(Duration::from_secs(30)).send().await?;
+        let timeout = Duration::from_secs(if path == "/auth/refresh" { 8 } else { 30 });
+        let res = self.request(Method::POST, path).json(&data).timeout(timeout).send().await?;
         self.decode(res).await
     }
 

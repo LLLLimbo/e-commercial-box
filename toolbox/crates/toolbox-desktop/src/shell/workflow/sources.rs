@@ -1,6 +1,5 @@
 use super::*;
 use tokio::task::spawn_blocking;
-use toolbox_core::project::Role as ReferenceRole;
 
 impl Desk {
     pub(in crate::shell) fn choose_sources(
@@ -68,19 +67,12 @@ impl Desk {
                     if self.locked_draft(&draft.id) {
                         return;
                     }
-                    let dir = self
-                        .storage
-                        .as_ref()
-                        .unwrap()
-                        .data_dir
-                        .join("draft-images")
-                        .join(&self.account.as_ref().unwrap().user);
+                    let Some(account) = self.account.clone() else { return };
                     let bytes = image.bytes().to_vec();
                     self.sync.waiting_first = false;
                     self.start(format!("import-{}", draft.id), async move {
                         spawn_blocking(move || {
-                            std::fs::create_dir_all(&dir)?;
-                            let filename = dir.join(format!("{}.png", uuid::Uuid::new_v4()));
+                            let filename = account.image_file(&draft.id)?;
                             let picture = ::image::load_from_memory(&bytes)
                                 .map_err(|_| ApiError::Input("剪贴板图片无法读取".into()))?;
                             picture
@@ -114,10 +106,18 @@ impl Desk {
         let id = d.id;
         let Some(current) = self.book.drafts.get_mut(&id) else { return };
         current.sources = d.sources;
+        if current.project_id.is_some() && d.project_id.is_none() {
+            current.project_id = None;
+            current.reanalyze_count = 0;
+            current.brief = None;
+        }
         let i = index.unwrap_or_else(|| current.sources.len().saturating_sub(1));
         let saved = current.clone();
         self.save(saved);
-        self.book.ensure_view(&id).selected_source = i;
+        let view = self.book.ensure_view(&id);
+        view.selected_source = i;
+        let view = view.clone();
+        self.save(view);
         self.images.retry();
         if !errors.is_empty() {
             self.project_errors.insert(id.clone(), errors.join("  ·  "));
@@ -127,39 +127,6 @@ impl Desk {
         if self.book.selected == id {
             self.source_options = false;
             self.film_scroll.scroll_to_item(i);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::shell) fn alter_source(&mut self, index: usize, remove: bool, cx: &mut Context<Self>) {
-        let Some(d) = self.book.drafts.get_mut(&self.book.selected) else { return };
-        if index >= d.sources.len() {
-            return;
-        }
-        let result = if remove {
-            let mut next = d.clone();
-            let was_uploaded = next.sources.remove(index).uploaded();
-            if was_uploaded && let Err(e) = next.detach() {
-                self.feedback(e, true);
-                cx.notify();
-                return;
-            }
-            if let Some(first) = next.sources.first_mut() {
-                first.reference.set_role(ReferenceRole::SameProduct);
-            }
-            *d = next;
-            Ok(())
-        } else {
-            d.make_main(index)
-        };
-        if let Err(e) = result {
-            self.feedback(e, true);
-        } else {
-            self.book.view_mut().selected_source = 0;
-            self.source_options = false;
-            self.form.clear();
-            self.save_draft();
-            self.save_view();
         }
         cx.notify();
     }

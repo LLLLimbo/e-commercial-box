@@ -2,6 +2,9 @@ use super::*;
 
 impl Desk {
     pub(in crate::shell) fn list(&mut self, page: usize) {
+        if self.local_only() {
+            return;
+        }
         let api = self.api.clone().unwrap();
         self.start(format!("list-{page}"), async move {
             Ok(Msg::Sync(Change::Listed(api.projects(page).await?)))
@@ -9,6 +12,9 @@ impl Desk {
     }
 
     pub(in crate::shell) fn load_project(&mut self, id: &str) {
+        if self.local_only() {
+            return;
+        }
         let tag = format!("project-{id}");
         if self.busy.contains(&tag) {
             self.sync.reload.insert(id.to_owned());

@@ -1,5 +1,8 @@
 mod export;
 use super::*;
+use gpui_kit::base::FocusTrapElement;
+mod focus;
+pub(super) use focus::DialogFocus;
 use toolbox_core::models::CacheCleanupMode;
 
 #[derive(Clone)]
@@ -16,14 +19,20 @@ pub(super) enum Dialog {
 
 impl Desk {
     pub(super) fn dismiss(&mut self, cx: &mut Context<Self>) {
-        if matches!(&self.modal,Some(Dialog::Notice(a)) if a.level=="urgent") {
-            return;
+        if let Some(Dialog::Notice(a)) = &self.modal {
+            if a.level == "urgent" {
+                return;
+            }
+            let id = a.id.clone();
+            self.modal = None;
+            self.read_notice(&id);
+        } else {
+            self.modal = None;
+            self.next_notice();
         }
-        self.modal = None;
-        self.next_notice();
         cx.notify();
     }
-    pub(super) fn dialog(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let c = self.c;
         let dialog = self.modal.clone().unwrap();
         let body = match &dialog {
@@ -54,7 +63,20 @@ impl Desk {
         if self.problem && !self.notice.is_empty() {
             card = card.child(text(self.notice.clone(), 13., c.error))
         }
-        col().absolute().inset_0().occlude().bg(rgba(0x12213b66)).items_center().justify_center().child(card)
+        col()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(rgba(0x12213b66))
+            .items_center()
+            .justify_center()
+            .id("dialog")
+            .track_focus(&self.dialog_focus.container)
+            .tab_stop(false)
+            .role(Role::Dialog)
+            .child(card)
+            .focus_trap("dialog", &self.dialog_focus.container)
+            .into_any_element()
     }
 
     fn confirmation(&self, dialog: Dialog, cx: &Context<Self>) -> Div {

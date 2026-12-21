@@ -7713,6 +7713,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "open",
+ "rust-embed",
  "serde",
  "serde_json",
  "tempfile",

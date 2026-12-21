@@ -11,6 +11,9 @@ pub(in crate::shell) enum Control {
 
 impl Desk {
     pub(in crate::shell) fn price_check(&self, d: &Draft, analyze: bool) -> Result<(), String> {
+        if self.local_only() {
+            return Err("草稿保存在本机，联网后可提交。".into());
+        }
         d.validate()?;
         let available = self.quota.map(|q| q.available_quota);
         if analyze {

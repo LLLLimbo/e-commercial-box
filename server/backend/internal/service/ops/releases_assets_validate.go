@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"strings"
 
 	smithyhttp "github.com/aws/smithy-go/transport/http"
@@ -18,7 +20,7 @@ import (
 type ioReader = io.Reader
 
 var allowedReleaseExtensions = []string{
-	".exe", ".msi", ".dmg", ".zip", ".tar.gz", ".tgz", ".appimage", ".sig",
+	".exe", ".msi", ".dmg", ".zip", ".tar.gz", ".tgz", ".appimage", ".sig", ".pkg",
 }
 
 func stageArtifactToTempFile(body io.Reader, declaredSize int64) (*os.File, string, int64, error) {
@@ -62,7 +64,7 @@ func validateReleaseArtifactMeta(platform domain.ReleasePlatform, version, filen
 		return "", "", domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "invalid version semver")
 	}
 	cleanName = strings.TrimSpace(filename)
-	if !isAllowedReleaseFilename(cleanName) {
+	if !isAllowedReleaseFilename(cleanName) || !matchesChannel(platform, cleanName) {
 		return "", "", domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "unsupported or unsafe release filename")
 	}
 	if size <= 0 {
@@ -76,6 +78,32 @@ func validateReleaseArtifactMeta(platform domain.ReleasePlatform, version, filen
 		return "", "", domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, err.Error())
 	}
 	return key, cleanName, nil
+}
+
+func validChannelAssets(r AppRelease) bool {
+	prefix := storage.PrefixAssetsReleases
+	if strings.HasPrefix(string(r.Platform), "gpui-") {
+		if !strings.HasPrefix(r.OSSObjectKey, prefix+string(r.Platform)+"/"+r.Version+"/") {
+			return false
+		}
+	} else if strings.HasPrefix(r.OSSObjectKey, prefix+"gpui-") {
+		return false
+	}
+	location, err := url.Parse(r.DownloadURL)
+	return err == nil && matchesChannel(r.Platform, path.Base(r.OSSObjectKey)) &&
+		matchesChannel(r.Platform, path.Base(location.Path))
+}
+
+func matchesChannel(platform domain.ReleasePlatform, name string) bool {
+	lower := strings.ToLower(name)
+	switch platform {
+	case domain.ReleaseGPUIWindowsX64:
+		return strings.HasSuffix(lower, ".exe")
+	case domain.ReleaseGPUIMacOSArm64, domain.ReleaseGPUIMacOSX64:
+		return strings.HasSuffix(lower, ".pkg")
+	default:
+		return !strings.HasSuffix(lower, ".pkg") && !strings.HasPrefix(lower, "ozon-toolbox-gpui-")
+	}
 }
 
 func isAllowedReleaseFilename(name string) bool {

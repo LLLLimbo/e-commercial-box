@@ -19,6 +19,7 @@ import { adminApi } from '@/services/adminApi';
 import type {
   AppReleaseItem,
   AppReleaseSavePayload,
+  ReleasePlatform,
   ReleaseStatus,
   ReleaseUploadResult,
 } from '@/types/admin';
@@ -31,6 +32,7 @@ import { RELEASE_PLATFORMS } from './ReleasePlatformSummary';
 export interface ReleaseFormModalProps {
   open: boolean;
   editing: AppReleaseItem | null;
+  target?: ReleasePlatform;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 }
@@ -50,6 +52,7 @@ async function readTextFile(file: File): Promise<string> {
 export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
   open,
   editing,
+  target = 'windows-x86_64',
   onClose,
   onSaved,
 }) => {
@@ -59,6 +62,12 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
   const [uploadMeta, setUploadMeta] = useState<ReleaseUploadResult | null>(null);
 
   const watchedStatus = Form.useWatch('status', form) as ReleaseStatus | undefined;
+  const platform = Form.useWatch('platform', form);
+  const version = Form.useWatch('version', form);
+  const native = platform?.startsWith('gpui-');
+  const formats = native
+    ? platform === 'gpui-windows-x86_64' ? '.exe' : '.pkg'
+    : '.exe,.msi,.dmg,.zip,.tar.gz,.tgz,.AppImage';
 
   useEffect(() => {
     if (!open) {
@@ -69,7 +78,7 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
       form.setFieldsValue(editing);
     } else {
       form.setFieldsValue({
-        platform: 'windows-x86_64',
+        platform: target,
         version: '1.0.0',
         minRequiredVersion: '1.0.0',
         isForce: false,
@@ -80,13 +89,13 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
         releaseNotes: '',
       });
     }
-  }, [open, editing, form]);
+  }, [open, editing, form, target]);
 
   const artifactUploadProps: UploadProps = {
     name: 'file',
     multiple: false,
     showUploadList: false,
-    accept: '.exe,.msi,.dmg,.zip,.tar.gz,.tgz,.AppImage',
+    accept: formats,
     customRequest: async (options) => {
       const file = options.file as File;
       const platform = form.getFieldValue('platform');
@@ -157,14 +166,21 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
   };
 
   const requireSignature = (watchedStatus ?? 'published') === 'published';
+  const modal = buildSolidModalProps(onClose);
 
   return (
     <Modal
-      {...buildSolidModalProps(onClose)}
+      {...modal}
+      centered
+      styles={{
+        ...modal.styles,
+        body: { maxHeight: 'calc(100dvh - 160px)', overflowY: 'auto', padding: '4px 8px 0 2px' },
+      }}
       title={editing ? `编辑版本 · ${editing.platform} v${editing.version}` : '新增双端发布版本'}
       open={open}
       width={680}
       confirmLoading={submitting}
+      okButtonProps={{ disabled: uploading }}
       okText={editing ? '保存修改' : '确认创建'}
       onOk={() => form.submit()}
     >
@@ -172,7 +188,14 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
         <Row gutter={12}>
           <Col xs={24} sm={12}>
             <Form.Item name="platform" label="目标平台" rules={[{ required: true }]}>
-              <Select options={RELEASE_PLATFORMS} disabled={Boolean(editing)} />
+              <Select
+                options={RELEASE_PLATFORMS}
+                disabled={Boolean(editing) || uploading}
+                onChange={() => {
+                  setUploadMeta(null);
+                  form.setFieldsValue({ ossObjectKey: '', downloadUrl: '', ed25519Signature: '' });
+                }}
+              />
             </Form.Item>
           </Col>
           <Col xs={24} sm={12}>
@@ -189,7 +212,7 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
                 },
               ]}
             >
-              <Input placeholder="例如：1.0.1" disabled={Boolean(editing)} />
+              <Input placeholder="例如：1.0.1" disabled={Boolean(editing) || uploading} />
             </Form.Item>
           </Col>
         </Row>
@@ -231,14 +254,14 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
 
         <Form.Item label="直传安装包至 OSS 长期目录（≤ 300MB）">
           <Upload.Dragger {...artifactUploadProps} disabled={uploading}>
-            <p className="ant-upload-drag-icon">
-              <InboxOutlined />
+            <p className="ant-upload-drag-icon" style={{ marginBottom: 4 }}>
+              <InboxOutlined style={{ fontSize: 30 }} />
             </p>
             <p className="ant-upload-text">
               {uploading ? '正在上传至 OSS...' : '点击或拖拽安装包文件至此区域直传'}
             </p>
             <p className="ant-upload-hint">
-              支持 .exe / .msi / .dmg / .zip / .tar.gz / .tgz / .AppImage，上传后自动回填路径
+              支持 {formats.split(',').join(' / ')}，上传后自动回填路径
             </p>
           </Upload.Dragger>
           {uploadMeta ? (
@@ -258,10 +281,10 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
 
         <Form.Item
           name="ossObjectKey"
-          label="阿里云 OSS 长期对象路径"
+          label="安装包对象路径"
           rules={[{ required: true, message: '请上传安装包或填写 OSS 对象路径' }]}
         >
-          <Input placeholder="assets/releases/windows-x86_64/1.0.1/..." />
+          <Input placeholder={`assets/releases/${platform}/${version || '1.0.0'}/...`} />
         </Form.Item>
 
         <Form.Item
@@ -275,7 +298,7 @@ export const ReleaseFormModal: React.FC<ReleaseFormModalProps> = ({
         <Form.Item
           label={
             <Space size="small">
-              <span>Tauri Ed25519 更新签名（.sig 内容）</span>
+              <span>{native ? 'GPUI Minisign' : 'Tauri Ed25519'} 更新签名（.sig 内容）</span>
               <Upload
                 accept=".sig,.txt"
                 showUploadList={false}

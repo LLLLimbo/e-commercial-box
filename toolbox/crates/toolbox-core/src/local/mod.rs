@@ -56,7 +56,11 @@ impl Storage {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(ToolboxError::InvalidInput("invalid account".into()));
         }
-        Ok(Account { db: self.db.clone(), user: id.into() })
+        Ok(Account {
+            db: self.db.clone(),
+            user: id.into(),
+            draft_root: self.data_dir.join("draft-images").join(id),
+        })
     }
 }
 

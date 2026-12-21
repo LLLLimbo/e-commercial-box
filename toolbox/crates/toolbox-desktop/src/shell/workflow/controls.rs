@@ -33,7 +33,7 @@ impl Desk {
         let api = self.api.clone().unwrap();
         self.start(format!("refine-{section}"), async move {
             api.activate(&section, &asset).await?;
-            Ok(Msg::Work(Change::Activated(project)))
+            Ok(Msg::Work(Change::Activated { project, section, asset }))
         });
         cx.notify();
     }
@@ -42,9 +42,39 @@ impl Desk {
         let api = self.api.clone().unwrap();
         let id = self.book.selected.clone();
         self.start(format!("clone-{id}"), async move {
-            let p = api.clone_project(&id, &uuid::Uuid::new_v4().to_string()).await?;
-            Ok(Msg::Work(Change::Cloned(Box::new(p))))
+            let change = match api.clone_project(&id, &uuid::Uuid::new_v4().to_string()).await {
+                Ok(p) => Change::Cloned(id, Box::new(p)),
+                Err(e) => Change::Failed(id, e),
+            };
+            Ok(Msg::Work(change))
         });
         cx.notify();
+    }
+    pub(super) fn clone_ready(
+        &mut self,
+        origin: &str,
+        project: Project,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let draft = project.as_draft();
+        let id = draft.id.clone();
+        self.receive_project(project);
+        self.save(draft.clone());
+        self.book.add_draft(draft);
+        if self.screen == Screen::Studio && self.book.selected == origin && self.modal.is_none() {
+            self.select(&id, w, cx);
+        }
+    }
+
+    pub(super) fn activation_done(&mut self, id: String, section: String, asset: String) {
+        if self.book.selected == id
+            && self.book.view().section_id == section
+            && self.book.preview.as_ref() == Some(&asset)
+        {
+            self.book.preview = None;
+            self.book.layout = Mode::Single;
+        }
+        self.load_project(&id);
     }
 }

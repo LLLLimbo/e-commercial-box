@@ -341,7 +341,8 @@ export interface AnnouncementSavePayload {
   status: AnnouncementStatus;
 }
 
-export type ReleasePlatform = 'windows-x86_64' | 'macos-aarch64' | 'macos-x86_64';
+type DesktopTarget = 'windows-x86_64' | 'macos-aarch64' | 'macos-x86_64';
+export type ReleasePlatform = DesktopTarget | `gpui-${DesktopTarget}`;
 export type ReleaseStatus = 'draft' | 'published';
 
 export interface AppReleaseItem {

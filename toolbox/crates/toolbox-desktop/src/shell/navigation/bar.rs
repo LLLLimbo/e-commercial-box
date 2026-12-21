@@ -45,7 +45,7 @@ impl Desk {
             bar = self.project_bar(bar, p, w, cx);
         } else {
             bar = bar
-                .child(icon(Icon::Cloud, 15., c.sub))
+                .child(icon(Icon::FilePenLine, 15., c.sub))
                 .child(c.hint(self.status(&self.book.selected)))
                 .child(space());
         }
@@ -60,7 +60,10 @@ impl Desk {
     fn project_bar(&self, mut bar: Div, p: &Project, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let now = chrono::Utc::now();
-        let expiry = if !p.writable(now) {
+        let online = !self.local_only();
+        let expiry = if !online {
+            "本机副本".into()
+        } else if !p.writable(now) {
             "云端已到期".into()
         } else {
             let hrs = (p.expires_at - now).num_hours().max(1);
@@ -73,7 +76,12 @@ impl Desk {
         let hits = self.book.hits(p);
         let count = p.sections.iter().filter(|s| s.active().is_some()).count();
         let warn = if (p.expires_at - now).num_hours() <= 48 { c.warn } else { c.sub };
-        bar = bar.child(row().gap(px(5.)).child(icon(Icon::Cloud, 15., warn)).child(text(expiry, 12., warn)));
+        bar = bar.child(
+            row()
+                .gap(px(5.))
+                .child(icon(if online { Icon::Cloud } else { Icon::HardDrive }, 15., warn))
+                .child(text(expiry, 12., warn)),
+        );
         if count > 0 && f32::from(w.viewport_size().width) > 980. {
             bar = bar.child(row().gap(px(5.)).child(icon(Icon::CircleCheck, 15., c.good)).child(text(
                 format!("本机已缓存 {hits}/{count}"),
@@ -82,11 +90,17 @@ impl Desk {
             )));
         }
         bar = bar.child(space());
-        if p.writable(now) && count > 0 {
-            bar =
-                bar.child(self.button("clone", "再做一套", Tone::Quiet, cx, |s, _, cx| s.clone_product(cx)));
+        if online && p.writable(now) && count > 0 {
+            let busy = self.busy.contains(&format!("clone-{}", p.id));
+            bar = bar.child(self.button(
+                "clone",
+                if busy { "正在复制…" } else { "再做一套" },
+                if busy { Tone::Off } else { Tone::Quiet },
+                cx,
+                |s, _, cx| s.clone_product(cx),
+            ));
         }
-        let n = if p.writable(now) { count } else { hits };
+        let n = if online && p.writable(now) { count } else { hits };
         if n > 0 {
             bar = bar.child(
                 self.button("export", format!("↓  导出 {n} 张"), Tone::Primary, cx, |s, w, cx| {
@@ -98,5 +112,34 @@ impl Desk {
         }
 
         bar
+    }
+
+    pub(super) fn offline_bar(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let required = self.api.as_ref().is_some_and(|a| a.blocked());
+        let label = if required {
+            "检查更新"
+        } else if self.busy.contains("restore") {
+            "正在连接…"
+        } else {
+            "重新连接"
+        };
+        let status = if required { "需更新后才能同步" } else { "暂时无法连接" };
+        row()
+            .w_full()
+            .flex_shrink_0()
+            .gap(px(9.))
+            .bg(c.panel)
+            .rounded(px(12.))
+            .mb(px(8.))
+            .px(px(14.))
+            .py(px(4.))
+            .child(icon(Icon::Cloud, 16., c.warn))
+            .child(text(format!("{status}，可以编辑本机草稿、查看和导出已缓存的成图。"), 13., c.text))
+            .child(space())
+            .child(self.button("reconnect", label, Tone::Selected, cx, |s, _, cx| {
+                s.synchronize();
+                cx.notify()
+            }))
     }
 }

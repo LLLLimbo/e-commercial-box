@@ -3,7 +3,7 @@ use std::{collections::HashSet, path::Path, sync::Arc, time::Duration};
 use tempfile::tempdir;
 use tokio::{sync::mpsc, time::timeout};
 use toolbox_core::{
-    api::Api,
+    api::{Api, Resume},
     auth_store::{AuthStore, InMemorySecretBackend},
     delivery::Delivery,
     local::Storage,
@@ -42,8 +42,22 @@ async fn desktop_to_go() {
     let store = Storage::open(tmp.path(), &tmp.path().join("cache")).unwrap();
     let auth =
         Arc::new(AuthStore::with_backend(store.db.clone(), Arc::new(InMemorySecretBackend::default())));
-    let api = Arc::new(Api::new(&origin, "windows-x86_64", auth).unwrap());
-    let user = api.login("13800000000", "fixture", None).await.unwrap().id;
+    let api = Arc::new(Api::new(&origin, "windows-x86_64", auth.clone()).unwrap());
+    let phone = std::env::var("TOOLBOX_TEST_PHONE").unwrap();
+    let sms = std::env::var("TOOLBOX_TEST_SMS").unwrap();
+    let user = api.login(&phone, "TestPass123", Some(&sms)).await.expect("register account").id;
+    assert_balance(&api, 0, 0, 0).await;
+    let code = std::env::var("TOOLBOX_TEST_CODE").unwrap();
+    let key = uuid::Uuid::new_v4().to_string();
+    for _ in 0..2 {
+        assert_eq!(api.redeem(&code, &key).await.unwrap().added_quota, 10);
+    }
+    let api = Arc::new(Api::new(&origin, "windows-x86_64", auth.clone()).unwrap());
+    assert!(matches!(api.restore().await.unwrap(),Resume::Online(profile) if profile.id==user));
+    assert_balance(&api, 10, 0, 0).await;
+    api.announcements().await.unwrap();
+    api.support().await.unwrap();
+    api.check_update().await.unwrap();
     let input = tmp.path().join("水杯.png");
     image::DynamicImage::new_rgb8(300, 400).save(&input).unwrap();
     let mut draft = Draft { hero_count: 1, detail_count: 0, advanced_mode: true, ..Default::default() };
@@ -60,12 +74,14 @@ async fn desktop_to_go() {
     let waiting = wait_for(&api, &initial, Status::WaitingPrompts).await;
     assert_eq!(api.lookup(&key).await.unwrap().unwrap().id, initial.id);
     assert!(api.active_runs().await.unwrap().iter().any(|r| r.run_id == initial.id));
+    assert_balance(&api, 9, 1, 0).await;
     let mut page = CopyPage::from(&waiting.sections[0]);
     page.editable_copy = "Бутылка 1 шт.".into();
     let confirmed = api.confirm(&initial.id, &[page]).await.unwrap();
     assert_eq!(initial.id, confirmed.id);
     let completed = wait_for(&api, &initial, Status::Completed).await;
     assert_eq!(completed.ready(), 1);
+    assert_balance(&api, 9, 0, 1).await;
     let first = api.project(&prepared.id).await.unwrap();
     let section = first.ordered()[0];
     let original = section.active().unwrap().id.clone();
@@ -84,6 +100,64 @@ async fn desktop_to_go() {
     let result = job.export(api.clone(), &user, store.cache.clone()).await.unwrap();
     assert_eq!(result.exported_count, 1);
     assert!(Path::new(&result.output_path).is_file());
+    assert_balance(&api, 8, 0, 2).await;
+    normal_generation_from_clone(&api, &active).await;
+    assert_balance(&api, 3, 0, 7).await;
+    cancellation_releases_only_the_remaining_hold(&api, &active.id).await;
+    let history = api.ledger(1).await.unwrap();
+    assert_eq!(history.items.iter().filter(|e| e.change_type == "deduct").count(), 7);
+    assert!(history.items.iter().any(|e| e.change_type == "release"));
     api.delete_project(&first.id).await.unwrap();
     assert!(api.lookup(&key).await.unwrap().is_none());
+    api.change_password("TestPass123", "ChangedPass321").await.unwrap();
+    api.logout().await.unwrap();
+    let next = Api::new(&origin, "macos-aarch64", auth).unwrap();
+    assert!(matches!(next.restore().await.unwrap(), Resume::SignedOut));
+    assert_eq!(next.login(&phone, "ChangedPass321", None).await.unwrap().id, user);
+    next.logout().await.unwrap();
+}
+
+async fn normal_generation_from_clone(api: &Arc<Api>, active: &toolbox_core::project::Project) {
+    let clone = api.clone_project(&active.id, &uuid::Uuid::new_v4().to_string()).await.unwrap();
+    assert_ne!(clone.id, active.id);
+    assert!(clone.sections.is_empty());
+    let mut draft = clone.as_draft();
+    assert_eq!(draft.sources.len(), 1);
+    assert!(draft.sources[0].uploaded());
+    assert_ne!(draft.sources[0].reference.asset_id, active.as_draft().sources[0].reference.asset_id);
+    draft.advanced_mode = false;
+    draft.hero_count = 5;
+    let prepared = api.prepare(&mut draft, |_| panic!("already uploaded")).await.unwrap();
+    assert_eq!(prepared.id, clone.id);
+    let brief = api.analyze(&clone.id).await.unwrap();
+    assert!(brief.ozon_analysis.is_some());
+    let key = uuid::Uuid::new_v4().to_string();
+    let initial = api.start_run(&clone.id, &key).await.unwrap();
+    let done = wait_for(api, &initial, Status::Completed).await;
+    assert_eq!(done.ready(), 5);
+    assert_eq!(done.deducted_quota, 5);
+    assert_eq!(api.lookup(&key).await.unwrap().unwrap().id, initial.id);
+    let original = api.project(&active.id).await.unwrap();
+    assert_eq!(original.ordered()[0].active().unwrap().id, active.ordered()[0].active().unwrap().id);
+    api.delete_project(&clone.id).await.unwrap();
+}
+
+async fn assert_balance(api: &Api, available: i64, frozen: i64, generated: i64) {
+    let summary = api.quota().await.unwrap();
+    assert_eq!(
+        (summary.available_quota, summary.frozen_quota, summary.total_generated),
+        (available, frozen, generated)
+    );
+}
+
+async fn cancellation_releases_only_the_remaining_hold(api: &Arc<Api>, original: &str) {
+    let copy = api.clone_project(original, &uuid::Uuid::new_v4().to_string()).await.unwrap();
+    let run = api.start_run(&copy.id, &uuid::Uuid::new_v4().to_string()).await.unwrap();
+    wait_for(api, &run, Status::WaitingPrompts).await;
+    assert_balance(api, 2, 1, 7).await;
+    let canceled = api.cancel(&run.id).await.unwrap();
+    assert_eq!(canceled.status, Status::Canceled);
+    assert_balance(api, 3, 0, 7).await;
+    assert!(api.active_runs().await.unwrap().iter().all(|active| active.run_id != run.id));
+    api.delete_project(&copy.id).await.unwrap();
 }

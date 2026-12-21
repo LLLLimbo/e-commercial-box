@@ -1,5 +1,6 @@
 mod controls;
 mod recovery;
+mod reorder;
 mod sources;
 mod submit;
 pub(super) use submit::Control;
@@ -13,8 +14,8 @@ pub(super) enum Change {
     Delayed(Pending, Option<Box<Draft>>),
     Rejected(Pending, ApiError),
     Progress(Box<Run>, bool),
-    Activated(String),
-    Cloned(Box<Project>),
+    Activated { project: String, section: String, asset: String },
+    Cloned(String, Box<Project>),
     SubmitFailed(Box<Draft>, ApiError),
     Failed(String, ApiError),
 }
@@ -33,6 +34,11 @@ impl Desk {
         self.book.select(id);
         self.route(Screen::Studio, w, cx);
         self.film_scroll = ScrollHandle::new();
+        self.film_scroll.scroll_to_item(if self.book.draft().is_some() {
+            self.book.view().selected_source
+        } else {
+            self.book.selected_index()
+        });
         self.source_options = false;
         self.expanded = self
             .book
@@ -115,7 +121,7 @@ impl Desk {
             Change::Rejected(pending, e) => {
                 self.book.pending.retain(|p| p.key != pending.key);
                 let id = pending.draft_id.unwrap_or(pending.project_id);
-                self.work_done(Change::Failed(id, e), w, cx);
+                self.work_failed(id, e, w, cx);
             }
             Change::Delayed(pending, prepared) => {
                 if let Some(draft) = prepared {
@@ -129,33 +135,24 @@ impl Desk {
                 self.refresh_quota();
             }
             Change::Progress(run, resumed) => self.observe_run(*run, resumed),
-            Change::Activated(id) => {
-                if self.book.selected == id {
-                    self.book.preview = None;
-                    self.book.layout = Mode::Single;
-                }
-                self.load_project(&id);
-            }
-            Change::Cloned(p) => {
-                let draft = p.as_draft();
-                let id = draft.id.clone();
-                self.receive_project(*p);
-                self.book.add_draft(draft);
-                self.select(&id, w, cx);
-                self.save_draft();
-            }
+            Change::Activated { project, section, asset } => self.activation_done(project, section, asset),
+            Change::Cloned(origin, p) => self.clone_ready(&origin, *p, w, cx),
             Change::SubmitFailed(draft, e) => {
                 let id = draft.id.clone();
                 self.book.drafts.insert(id.clone(), *draft);
-                self.work_done(Change::Failed(id, e), w, cx);
+                self.work_failed(id, e, w, cx);
             }
-            Change::Failed(id, e) => {
-                if e.gate() {
-                    self.handle_gate(e, w, cx)
-                } else {
-                    self.project_errors.insert(id, e.to_string());
-                    self.refresh_quota();
-                }
+            Change::Failed(id, e) => self.work_failed(id, e, w, cx),
+        }
+    }
+
+    fn work_failed(&mut self, id: String, e: ApiError, w: &mut Window, cx: &mut Context<Self>) {
+        if e.gate() {
+            self.handle_gate(e, w, cx)
+        } else {
+            self.project_errors.insert(id, e.to_string());
+            if !self.local_only() {
+                self.refresh_quota();
             }
         }
     }

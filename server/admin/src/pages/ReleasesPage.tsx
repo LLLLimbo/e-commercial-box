@@ -6,11 +6,12 @@ import {
   type ActionType,
   type ProColumns,
 } from '@ant-design/pro-components';
-import { Button, Popconfirm, Segmented, Tag } from 'antd';
+import { Button, Popconfirm, Select, Tag } from 'antd';
 import { ReleaseCheckModal } from '@/components/releases/ReleaseCheckModal';
 import { ReleaseDownloadModal } from '@/components/releases/ReleaseDownloadModal';
 import { ReleaseFormModal } from '@/components/releases/ReleaseFormModal';
 import {
+  RELEASE_PLATFORMS,
   ReleasePlatformSummary,
 } from '@/components/releases/ReleasePlatformSummary';
 import { adminApi } from '@/services/adminApi';
@@ -65,7 +66,7 @@ export const ReleasesPage: React.FC = () => {
     {
       title: '目标平台',
       dataIndex: 'platform',
-      width: 135,
+      width: 170,
       onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => <Tag color="blue">{record.platform}</Tag>,
     },
@@ -92,13 +93,6 @@ export const ReleasesPage: React.FC = () => {
         record.isForce ? <Tag color="error">强制升级</Tag> : <Tag>可选更新</Tag>,
     },
     {
-      title: 'OSS 长期路径',
-      dataIndex: 'ossObjectKey',
-      width: 200,
-      ellipsis: true,
-      copyable: true,
-    },
-    {
       title: '状态',
       dataIndex: 'status',
       width: 84,
@@ -117,9 +111,15 @@ export const ReleasesPage: React.FC = () => {
       render: (_, record) => formatDateTime(record.publishedAt),
     },
     {
+      title: '安装包对象路径',
+      dataIndex: 'ossObjectKey',
+      ellipsis: true,
+      copyable: true,
+    },
+    {
       title: '操作',
       valueType: 'option',
-      width: 245,
+      width: 272,
       fixed: 'right',
       onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, record) => [
@@ -168,20 +168,17 @@ export const ReleasesPage: React.FC = () => {
 
   return (
     <PageContainer
-      title="双端版本发布管理（Tauri Updater）"
+      title="桌面客户端版本管理"
       extra={[
-        <Segmented
+        <Select
           key="platform"
+          aria-label="筛选客户端及平台"
+          style={{ width: 240 }}
           value={platformFilter}
-          onChange={(val) => {
-            setPlatformFilter(val as 'all' | ReleasePlatform);
-            void actionRef.current?.reload();
-          }}
+          onChange={setPlatformFilter}
           options={[
             { label: '全部平台', value: 'all' },
-            { label: 'Windows x64', value: 'windows-x86_64' },
-            { label: 'macOS ARM64', value: 'macos-aarch64' },
-            { label: 'macOS Intel', value: 'macos-x86_64' },
+            ...RELEASE_PLATFORMS,
           ]}
         />,
       ]}
@@ -192,7 +189,8 @@ export const ReleasesPage: React.FC = () => {
         actionRef={actionRef}
         rowKey="id"
         search={false}
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: 1180 }}
+        tableLayout="fixed"
         params={{ platformFilter }}
         columns={columns}
         toolBarRender={() => [
@@ -229,11 +227,16 @@ export const ReleasesPage: React.FC = () => {
       <ReleaseFormModal
         open={formOpen}
         editing={editing}
+        target={platformFilter === 'all' ? undefined : platformFilter}
         onClose={() => setFormOpen(false)}
         onSaved={reloadAll}
       />
 
-      <ReleaseCheckModal open={checkOpen} onClose={() => setCheckOpen(false)} />
+      <ReleaseCheckModal
+        open={checkOpen}
+        target={platformFilter === 'all' ? undefined : platformFilter}
+        onClose={() => setCheckOpen(false)}
+      />
 
       <ReleaseDownloadModal
         release={downloadTarget}

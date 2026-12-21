@@ -1,3 +1,4 @@
+mod session;
 use super::*;
 
 impl Desk {
@@ -28,7 +29,7 @@ impl Desk {
                 Ok(Msg::Reset)
             } else {
                 let sms = (mode == AuthMode::Register).then_some(code.as_str());
-                Ok(Msg::Session(Some(api.login(&phone, &password, sms).await?)))
+                Ok(Msg::Session(api::Resume::Online(api.login(&phone, &password, sms).await?)))
             }
         });
         cx.notify();

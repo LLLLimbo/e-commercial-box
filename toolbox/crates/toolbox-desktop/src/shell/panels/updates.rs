@@ -11,8 +11,7 @@ impl Desk {
         self.start("update", async move {
             match api.check_update().await {
                 Ok(value) => Ok(Msg::Panel(Change::Update(value, manual))),
-                Err(e) if manual => Err(e),
-                Err(_) => Ok(Msg::Saved),
+                Err(_) => Ok(Msg::Panel(Change::UpdateUnavailable(manual))),
             }
         })
     }
@@ -25,8 +24,14 @@ impl Desk {
                 self.modal = Some(Dialog::Update);
             }
         } else if self.panels.required {
+            self.panels.release = None;
             self.panels.update_note = "当前版本不可用，请联系售后获取安装包。".into();
         } else {
+            self.panels.release = None;
+            if matches!(self.modal, Some(Dialog::Update)) {
+                self.modal = None;
+                self.next_notice()
+            }
             self.panels.update_note = "已是最新版本".into();
         }
     }

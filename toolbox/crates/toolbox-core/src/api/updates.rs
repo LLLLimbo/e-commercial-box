@@ -34,7 +34,7 @@ fn invalid() -> ApiError {
 
 impl Api {
     pub async fn check_update(&self) -> Result<Option<Release>> {
-        let path = format!("/app/update/{}/{VERSION}", self.platform);
+        let path = format!("/app/update/gpui-{}/{VERSION}", self.platform);
         let response = self.request(Method::GET, &path).timeout(Duration::from_secs(20)).send().await?;
         if response.status() == StatusCode::NO_CONTENT {
             return Ok(None);

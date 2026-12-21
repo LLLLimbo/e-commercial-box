@@ -30,32 +30,7 @@ func TestClientAuthQuotaOpsHTTPIntegration(t *testing.T) {
 	db, objStore := openClientTestDeps(t)
 	defer db.Close()
 
-	authCfg := config.AuthConfig{
-		JWTSecret:        "client-http-test-jwt-secret-32-bytes",
-		AdminJWTSecret:   "client-http-test-admin-secret-32bytes",
-		AccessTokenTTL:   2 * time.Hour,
-		RefreshTokenTTL:  30 * 24 * time.Hour,
-		RedeemHMACSecret: "client-http-test-redeem-secret-32b",
-	}
-	smsCfg := config.SMSConfig{
-		Enabled:              true,
-		SignName:             "熊掌柜",
-		RegisterTemplateCode: "SMS_REG",
-		ResetTemplateCode:    "SMS_RST",
-	}
-	mockSMS := auth.NewAliyunSMSClient(smsCfg, true)
-	authSvc, err := auth.NewService(db, authCfg, smsCfg, mockSMS)
-	if err != nil {
-		t.Fatalf("auth.NewService error: %v", err)
-	}
-	billingSvc, err := billing.NewService(db, authCfg, middleware.NewMemoryRateLimiter())
-	if err != nil {
-		t.Fatalf("billing.NewService error: %v", err)
-	}
-	opsSvc, err := ops.NewService(db, objStore)
-	if err != nil {
-		t.Fatalf("ops.NewService error: %v", err)
-	}
+	authSvc, mockSMS, billingSvc, opsSvc := clientTestServices(t, db, objStore)
 
 	router := httpapi.NewRouter(httpapi.RouterDeps{
 		Mode:            gin.TestMode,
@@ -316,4 +291,35 @@ func openClientTestDeps(t *testing.T) (*pg.DB, storage.ObjectStorage) {
 		}
 	}
 	return db, obj
+}
+
+func clientTestServices(t *testing.T, db *pg.DB, objStore storage.ObjectStorage) (*auth.Service, *auth.AliyunSMSClient, *billing.Service, *ops.Service) {
+	t.Helper()
+	authCfg := config.AuthConfig{
+		JWTSecret:        "client-http-test-jwt-secret-32-bytes",
+		AdminJWTSecret:   "client-http-test-admin-secret-32bytes",
+		AccessTokenTTL:   2 * time.Hour,
+		RefreshTokenTTL:  30 * 24 * time.Hour,
+		RedeemHMACSecret: "client-http-test-redeem-secret-32b",
+	}
+	smsCfg := config.SMSConfig{
+		Enabled:              true,
+		SignName:             "熊掌柜",
+		RegisterTemplateCode: "SMS_REG",
+		ResetTemplateCode:    "SMS_RST",
+	}
+	mockSMS := auth.NewAliyunSMSClient(smsCfg, true)
+	authSvc, err := auth.NewService(db, authCfg, smsCfg, mockSMS)
+	if err != nil {
+		t.Fatalf("auth.NewService error: %v", err)
+	}
+	billingSvc, err := billing.NewService(db, authCfg, middleware.NewMemoryRateLimiter())
+	if err != nil {
+		t.Fatalf("billing.NewService error: %v", err)
+	}
+	opsSvc, err := ops.NewService(db, objStore)
+	if err != nil {
+		t.Fatalf("ops.NewService error: %v", err)
+	}
+	return authSvc, mockSMS, billingSvc, opsSvc
 }

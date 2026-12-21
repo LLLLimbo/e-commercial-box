@@ -14,6 +14,7 @@ import (
 const (
 	HeaderClientVersion  = "X-Client-Version"
 	HeaderClientPlatform = "X-Client-Platform"
+	HeaderClientChannel  = "X-Client-Channel"
 )
 
 // VersionPolicyProvider returns the minimum allowed SemVer for a client platform.
@@ -35,6 +36,9 @@ func ClientVersionGate(provider VersionPolicyProvider) gin.HandlerFunc {
 		if platformRaw == "" || versionRaw == "" {
 			c.Next()
 			return
+		}
+		if c.GetHeader(HeaderClientChannel) == "gpui" {
+			platformRaw = "gpui-" + platformRaw
 		}
 		if !domain.IsValidReleasePlatform(platformRaw) {
 			response.AbortError(c, domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "invalid client platform"))

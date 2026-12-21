@@ -85,9 +85,9 @@ impl Desk {
             self.book.front(&id);
             if selected {
                 self.book.select(&id);
-                self.form.clear();
                 self.save_selection();
                 if self.screen == Screen::Studio {
+                    self.form.clear();
                     self.root.focus(w, cx);
                 }
             }

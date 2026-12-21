@@ -91,3 +91,35 @@ fn mismatched_cached_paths_are_never_read_or_deleted() {
     assert!(cache.cleanup("u", CacheCleanupMode::All, None).is_err());
     assert_eq!(fs::read(&victim).unwrap(), b"protected");
 }
+
+#[test]
+fn changing_the_main_image_of_a_cloud_copy_preserves_the_original_and_other_accounts() {
+    use toolbox_core::project::Source;
+    let root = tempdir().unwrap();
+    let store = Storage::open(root.path(), &root.path().join("cache")).unwrap();
+    let a = store.account("a").unwrap();
+    let b = store.account("b").unwrap();
+    let original = root.path().join("camera.jpg");
+    image::RgbImage::new(90, 120).save(&original).unwrap();
+
+    let mut d = Draft { project_id: Some("cloud".into()), ..Default::default() };
+    d.sources = vec![Source::remote("front"), Source::remote("back")];
+    d.sources[1].name = "背面.jpg".into();
+    assert!(d.make_main(1).is_err());
+    for source in &mut d.sources {
+        *source = a.copy_source(&d.id, source, &original).unwrap();
+    }
+    let second = b.copy_source(&d.id, &d.sources[0], &original).unwrap();
+    d.make_main(1).unwrap();
+    assert_eq!(d.sources[0].name, "背面.jpg");
+    assert!(d.project_id.is_none() && d.sources.iter().all(|s| !s.uploaded()));
+    assert!(d.validate().is_ok());
+    let managed = d.sources[0].path.as_ref().unwrap();
+    assert_ne!(managed, &original);
+    assert_eq!(fs::read(managed).unwrap(), fs::read(&original).unwrap());
+    a.save(&d).unwrap();
+    a.remove::<Draft>(&d.id).unwrap();
+    assert!(!managed.exists());
+    assert!(original.exists() && second.path.unwrap().exists());
+    assert!(a.copy_source("../bad", &Source::remote("bad"), &original).is_err());
+}

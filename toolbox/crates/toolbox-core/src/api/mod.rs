@@ -9,7 +9,7 @@ mod workflow;
 
 pub use account::*;
 pub use error::*;
-pub use session::Profile;
+pub use session::{Profile, Resume};
 pub use updates::*;
 
 use crate::{auth_store::AuthStore, models::AuthTokensPayload};

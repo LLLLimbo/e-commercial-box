@@ -24,6 +24,8 @@ impl Desk {
         let mut center = col().flex_1().h_full().child(top);
         if self.problem && !self.notice.is_empty() || !self.notice.is_empty() && self.modal.is_none() {
             center = center.child(self.alert(self.notice.clone(), self.problem, cx));
+        } else if self.local_only() {
+            center = center.child(self.offline_bar(cx));
         } else if let Some(msg) = self.project_errors.get(&self.book.selected)
             && self.screen == Screen::Studio
         {
@@ -77,7 +79,6 @@ impl Desk {
         if self.typing(w, cx) {
             return;
         }
-        let cmd = key.modifiers.platform || key.modifiers.control;
         if self.modal.is_some() {
             if key.key == "escape" {
                 self.dismiss(cx);
@@ -88,9 +89,7 @@ impl Desk {
             return;
         }
         match key.key.as_str() {
-            "v" if cmd => self.paste(cx),
-            "e" if cmd => self.export_dialog(w, cx),
-            "left" | "right" => {
+            "left" | "right" if !self.original_only() => {
                 self.pan = Default::default();
                 self.book.step(if key.key == "left" { -1 } else { 1 });
                 self.form.clear();

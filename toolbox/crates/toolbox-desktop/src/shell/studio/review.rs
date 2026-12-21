@@ -11,12 +11,16 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> Div {
         let c = self.c;
-        let writable = p.writable(Utc::now());
+        let writable = !self.local_only() && p.writable(Utc::now());
         let mut body = col().id("review-panel").flex_1().gap(px(12.)).pr(px(2.)).overflow_y_scroll();
-        if let Some(r) = run {
+        if let Some(r) = run
+            && !self.local_only()
+        {
             body = self.run_details(body, r, writable, cx);
         }
-        if !writable {
+        if self.local_only() {
+            body = body.child(c.hint("本机预览 · 重新连接后可精修和切换生效版本。"));
+        } else if !writable {
             body =
                 body.child(text("云端已到期", 15., c.warn)).child(c.hint("保存在本机的图片仍可查看和导出。"));
         } else if p.expires_at - Utc::now() <= chrono::Duration::hours(48) {
@@ -71,7 +75,7 @@ impl Desk {
                 12.,
                 if a.ratio_valid { c.sub } else { c.warn },
             ));
-            if self.images.failed(&a.id) && p.writable(Utc::now()) {
+            if self.images.failed(&a.id) && !self.local_only() && p.writable(Utc::now()) {
                 info = info.child(text("生成成功，尚未保存到本机", 12., c.warn));
             }
         } else if let Some(im) =

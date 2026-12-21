@@ -2,7 +2,7 @@ use super::{Api, Result};
 use crate::project::list;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,5 +114,30 @@ impl Api {
     }
     pub async fn support(&self) -> Result<Vec<Support>> {
         Ok(self.get::<Page<Support>>("/support-groups").await?.items)
+    }
+
+    pub async fn send_sms(&self, phone: &str, register: bool) -> Result<u64> {
+        let result: Value = self
+            .auth_call(
+                "/auth/sms/send",
+                json!({"phone":phone.trim(),
+            "purpose":if register{"register"}else{"reset_password"}}),
+            )
+            .await?;
+        Ok(result["cooldownSeconds"].as_u64().unwrap_or(60))
+    }
+
+    pub async fn reset_password(&self, phone: &str, sms: &str, new: &str) -> Result<()> {
+        self.auth_call::<Value>(
+            "/auth/password/reset",
+            json!({"phone":phone.trim(),"smsCode":sms.trim(),"newPassword":new}),
+        )
+        .await?;
+        Ok(())
+    }
+    pub async fn change_password(&self, old: &str, new: &str) -> Result<()> {
+        self.post::<Value>("/auth/password/change", json!({"oldPassword":old,"newPassword":new}), None)
+            .await?;
+        Ok(())
     }
 }

@@ -8,6 +8,8 @@ publish.workspace = true
 toolbox-core = { path = "../toolbox-core" }
 gpui-kit = "=1.1.0"
 gpui = "=0.3.0"
+# Keep GPUI Kit's SVGs available when testing debug builds on another machine.
+rust-embed = { version = "8", features = ["debug-embed"] }
 async-channel = "2"
 chrono.workspace = true
 image.workspace = true

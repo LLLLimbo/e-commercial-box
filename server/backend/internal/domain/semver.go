@@ -23,7 +23,8 @@ func NormalizeReleasePlatform(p string) ReleasePlatform {
 // IsValidReleasePlatform reports whether p is one of the supported desktop platforms.
 func IsValidReleasePlatform(p string) bool {
 	switch ReleasePlatform(p) {
-	case ReleasePlatformWindowsX64, ReleasePlatformMacOSArm64, ReleasePlatformMacOSX64:
+	case ReleasePlatformWindowsX64, ReleasePlatformMacOSArm64, ReleasePlatformMacOSX64,
+		ReleaseGPUIWindowsX64, ReleaseGPUIMacOSArm64, ReleaseGPUIMacOSX64:
 		return true
 	default:
 		return false

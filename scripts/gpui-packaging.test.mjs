@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { artifacts, renderTemplate, trustedComment, localizeTable } from './package-gpui.mjs';
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
@@ -57,5 +60,25 @@ test('native bundle workflow only builds isolated verification artifacts', () =>
   assert.match(ci, /cargo test --workspace --locked/);
   assert.match(ci, /cargo build --release --locked/);
   assert.match(ci, /upload-artifact/);
+  assert.match(ci, /node scripts\/verify-gpui-bundle\.mjs/);
   assert.doesNotMatch(ci, /tauri-action|gh release|contents: write/);
+});
+
+test('verification requires the exact payloads and hashes for the requested platform', async t => {
+  const { verifyManifest } = await import('./verify-gpui-bundle.mjs');
+  const dest = mkdtempSync(join(tmpdir(), 'gpui-fixture-'));
+  t.after(() => rmSync(dest, { recursive: true, force: true }));
+  const platform = 'windows-x86_64';
+  const { files } = artifacts(platform, version);
+  const manifest = join(dest, platform + '-SHA256SUMS');
+  const lines = files.map(file => {
+    writeFileSync(join(dest, file), file);
+    return createHash('sha256').update(file).digest('hex') + '  ' + file;
+  });
+  writeFileSync(manifest, lines.slice(0, 1).join('\n'));
+  assert.throws(() => verifyManifest(dest, platform, version));
+  writeFileSync(manifest, lines.join('\n') + '\n');
+  assert.doesNotThrow(() => verifyManifest(dest, platform, version));
+  writeFileSync(join(dest, files[1]), 'changed');
+  assert.throws(() => verifyManifest(dest, platform, version));
 });

@@ -28,14 +28,27 @@ impl Account {
             )?;
         }
         tx.commit()?;
+        drop(conn);
+        if let Some(id) = &pending.draft_id {
+            self.clean_images(id);
+        }
         Ok(())
     }
 
     pub fn delete_project(&self, id: &str) -> Result<()> {
-        self.db.lock_conn()?.execute(
+        let conn = self.db.lock_conn()?;
+        let drafts = conn
+            .prepare("SELECT id FROM native_documents WHERE user_id=?1 AND project_id=?2 AND kind='draft'")?
+            .query_map(params![self.user, id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        conn.execute(
             "DELETE FROM native_documents WHERE user_id=?1 AND project_id=?2",
             params![self.user, id],
         )?;
+        drop(conn);
+        for id in drafts {
+            self.clean_images(&id);
+        }
         Ok(())
     }
 }

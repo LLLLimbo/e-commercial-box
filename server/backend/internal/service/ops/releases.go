@@ -116,6 +116,9 @@ func validateRelease(r AppRelease) error {
 	if r.DownloadURL == "" || r.OSSObjectKey == "" {
 		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "ossObjectKey and downloadUrl are required")
 	}
+	if !validChannelAssets(r) {
+		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "installer does not match the release channel")
+	}
 	if r.Status != "draft" && r.Status != "published" {
 		return domain.NewError(domain.CodeInvalidArgument, http.StatusBadRequest, "status must be draft or published")
 	}

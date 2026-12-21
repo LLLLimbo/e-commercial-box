@@ -1,4 +1,5 @@
 mod auth;
+pub(crate) mod commands;
 mod dialogs;
 mod events;
 mod form;
@@ -66,6 +67,7 @@ pub struct Desk {
     theme: String,
     reduced: bool,
     root: FocusHandle,
+    dialog_focus: dialogs::DialogFocus,
     rt: Arc<Runtime>,
     storage: Option<Storage>,
     api: Option<Arc<Api>>,
@@ -129,6 +131,7 @@ impl Desk {
             theme,
             reduced,
             root,
+            dialog_focus: dialogs::DialogFocus::new(cx),
             rt,
             storage,
             api: None,
@@ -192,7 +195,10 @@ impl Desk {
         .detach();
         cx.observe_window_activation(w, |this, w, cx| {
             gpui_kit::base::apply_system_reduce_motion(cx);
-            if w.is_window_active() && this.account.is_some() {
+            if w.is_window_active()
+                && this.account.is_some()
+                && !this.api.as_ref().is_some_and(|a| a.blocked())
+            {
                 this.synchronize();
             }
         })
@@ -237,6 +243,7 @@ impl Desk {
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.c;
+        self.dialog_focus.sync(self.modal.is_some(), &self.root, w, cx);
         let body = if self.screen == Screen::Auth { self.auth_view(w, cx) } else { self.workspace(w, cx) };
         let mut view = col()
             .track_focus(&self.root)
@@ -253,9 +260,9 @@ impl Render for Desk {
                 cx.listener(|s, paths: &ExternalPaths, _, cx| s.import(paths.paths().to_vec(), None, cx)),
             );
         if self.modal.is_some() {
-            view = view.child(self.dialog(w, cx));
+            view = view.child(self.dialog(cx));
         }
-        view
+        self.with_commands(view, w, cx)
     }
 }
 

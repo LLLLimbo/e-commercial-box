@@ -34,17 +34,29 @@ impl Desk {
         } else {
             self.select(&id, w, cx);
         }
-        self.synchronize();
-        self.load_notices();
+        if !self.local_only() {
+            self.synchronize();
+            self.load_notices();
+        } else if self.api.as_ref().is_some_and(|a| a.blocked()) {
+            self.check_update(true);
+        }
     }
 
     pub(super) fn synchronize(&mut self) {
         if self.account.is_none() {
             return;
         }
+        let api = self.api.clone().unwrap();
+        if api.blocked() {
+            self.check_update(true);
+            return;
+        }
+        if self.local_only() {
+            self.start("restore", async move { Ok(Msg::Session(api.restore().await?)) });
+            return;
+        }
         self.refresh_quota();
         self.list(1);
-        let api = self.api.clone().unwrap();
         self.start("active", async move {
             let runs = match api.active_runs().await {
                 Ok(items) => items,
@@ -113,7 +125,10 @@ impl Desk {
         if matches!(e, ApiError::Expired) {
             self.signed_out(w, cx);
         } else if matches!(e, ApiError::Upgrade) {
-            self.check_update(true);
+            if !self.panels.required {
+                self.check_update(true);
+            }
+            return;
         }
         self.feedback(e.to_string(), true);
     }

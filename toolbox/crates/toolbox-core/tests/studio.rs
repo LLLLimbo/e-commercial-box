@@ -157,3 +157,16 @@ fn pasted_image_has_a_readable_label_and_keeps_its_private_file_path() {
     assert_eq!(draft.name(), "粘贴的商品图");
     assert_eq!(draft.sources[0].path.as_ref(), Some(&path));
 }
+
+#[test]
+fn an_offline_export_restricts_an_unexpired_project_to_verified_local_results() {
+    let p = project();
+    let cached = ["x".to_owned(), "z".to_owned()].into();
+    let job = toolbox_core::delivery::Delivery::cached(&p, None, &cached);
+    assert_eq!(job.items.len(), 1);
+    assert_eq!(job.items[0].asset_id, "z");
+    assert_eq!(job.versions, ["02 · V1"]);
+    assert_eq!(job.missing.len(), 1);
+    assert_eq!(job.expires, 0);
+    assert!(p.writable(now()));
+}

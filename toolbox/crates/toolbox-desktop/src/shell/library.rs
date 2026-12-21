@@ -92,7 +92,7 @@ impl Desk {
                 .child(icon(Icon::ChevronRight, 17., c.sub)),
         );
         let busy = self.book.runs.active(id).next().is_some() || self.locked_draft(id);
-        if !busy {
+        if !busy && (!self.local_only() || self.book.drafts.get(id).is_some_and(|d| d.project_id.is_none())) {
             line = line.child(
                 self.tap(format!("remove-{id}"), "删除作品", cx, move |s, _, cx| {
                     s.modal = Some(Dialog::Delete(remove.clone()));

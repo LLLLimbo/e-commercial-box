@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 use toolbox_core::{
-    api::{Api, ApiError, VERSION},
+    api::{Api, ApiError, Resume, VERSION},
     auth_store::{AuthStore, InMemorySecretBackend},
     db::Database,
 };
@@ -27,6 +27,7 @@ async fn login(server: &MockServer, api: &Api) {
         .and(path("/api/v1/auth/login"))
         .and(header("X-Client-Version", VERSION))
         .and(header("X-Client-Platform", "windows-x86_64"))
+        .and(header("X-Client-Channel", "gpui"))
         .and(body_partial_json(json!({"platform":"windows","appVersion":VERSION})))
         .respond_with(ok(session("old")))
         .expect(1)
@@ -81,7 +82,7 @@ async fn restore_uses_refresh_and_upgrade_blocks_subsequent_cloud_requests() {
         .mount(&server)
         .await;
     let api = Api::new(&server.uri(), "windows-x86_64", auth).unwrap();
-    assert_eq!(api.restore().await.unwrap().unwrap().id, "u");
+    assert!(matches!(api.restore().await.unwrap(), Resume::Online(profile) if profile.id == "u"));
     Mock::given(path("/api/v1/quota/summary"))
         .and(header("authorization", "Bearer restored"))
         .respond_with(ResponseTemplate::new(426))
@@ -192,6 +193,7 @@ async fn partial_import_streams_exact_file_to_storage_without_credentials_and_pa
     let put = requests.iter().find(|r| r.url.path() == "/storage").unwrap();
     assert!(!put.headers.contains_key("authorization"));
     assert!(!put.headers.contains_key("x-client-platform"));
+    assert!(!put.headers.contains_key("x-client-channel"));
     assert_eq!(put.body, std::fs::read(&path1).unwrap());
 }
 
@@ -226,4 +228,47 @@ async fn events_reconcile_using_read_only_snapshots_without_duplicate_generation
     assert!(rx.recv().await.unwrap().status.active());
     assert!(!rx.recv().await.unwrap().status.active());
     assert!(rx.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn offline_restart_opens_only_the_saved_account_until_refresh_succeeds() {
+    let server = MockServer::start().await;
+    let (api, auth) = setup(&server);
+    assert!(matches!(api.restore().await.unwrap(), Resume::SignedOut));
+    login(&server, &api).await;
+    let api = Api::new(&server.uri(), "windows-x86_64", auth.clone()).unwrap();
+    Mock::given(path("/api/v1/auth/refresh"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    assert!(matches!(api.restore().await.unwrap(), Resume::Local(id) if id=="u"));
+    assert!(matches!(api.redeem("code", "key").await, Err(ApiError::Network)));
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    Mock::given(path("/api/v1/auth/refresh")).respond_with(ok(session("online"))).mount(&server).await;
+    assert!(matches!(api.restore().await.unwrap(),Resume::Online(user) if user.id=="u"));
+    assert_eq!(auth.load_tokens(None).unwrap().unwrap().refresh_token, "refresh-online");
+}
+
+#[tokio::test]
+async fn blocked_version_keeps_cached_account_but_revoked_refresh_never_does() {
+    for status in [426, 401, 403] {
+        let server = MockServer::start().await;
+        let (api, auth) = setup(&server);
+        login(&server, &api).await;
+        let api = Api::new(&server.uri(), "windows-x86_64", auth.clone()).unwrap();
+        Mock::given(path("/api/v1/auth/refresh"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        let result = api.restore().await;
+        if status == 426 {
+            assert!(matches!(result,Ok(Resume::Local(id)) if id=="u"));
+            assert!(matches!(api.quota().await, Err(ApiError::Upgrade)));
+        } else {
+            assert!(matches!(result, Err(ApiError::Expired)));
+            assert!(auth.load_tokens(None).unwrap().is_none());
+        }
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
 }

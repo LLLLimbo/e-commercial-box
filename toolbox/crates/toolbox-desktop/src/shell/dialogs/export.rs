@@ -38,9 +38,17 @@ impl Desk {
         .detach();
     }
 
+    fn export_plan(&self, p: &Project, only: Option<&str>) -> Delivery {
+        if self.local_only() {
+            Delivery::cached(p, only, &self.book.cached)
+        } else {
+            Delivery::new(p, only, &self.book.cached, chrono::Utc::now())
+        }
+    }
+
     pub(in crate::shell) fn export_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.book.project() else { return };
-        let job = Delivery::new(p, None, &self.book.cached, chrono::Utc::now());
+        let job = self.export_plan(p, None);
         if job.items.is_empty() {
             self.feedback("暂无可导出的成图。", true);
             cx.notify();
@@ -56,13 +64,25 @@ impl Desk {
     fn scope(&mut self, only: bool, cx: &mut Context<Self>) {
         let Some(p) = self.book.project() else { return };
         let section = only.then(|| self.book.view().section_id.as_str());
-        let mut job = Delivery::new(p, section, &self.book.cached, chrono::Utc::now());
+        let mut job = self.export_plan(p, section);
         if let Some(prev) = &self.delivery {
             job.directory = prev.directory.clone();
             job.format = prev.format;
         }
         self.delivery = Some(job);
         cx.notify();
+    }
+
+    fn version_list(&self, job: &Delivery) -> Stateful<Div> {
+        let c = self.c;
+        row()
+            .w_full()
+            .flex_wrap()
+            .gap_y(px(3.))
+            .id("active-versions")
+            .max_h(px(122.))
+            .overflow_y_scroll()
+            .children(job.versions.iter().map(|v| c.hint(v.clone()).w(px(70.)).whitespace_nowrap()))
     }
 
     pub(super) fn export_view(&self, cx: &Context<Self>) -> Div {
@@ -77,9 +97,7 @@ impl Desk {
             .child(format)
             .child(c.line())
             .child(text(format!("导出生效版本，共 {n} 张"), 14., c.text).font_weight(FontWeight::SEMIBOLD))
-            .child(
-                c.hint(job.versions.join("    ")).id("active-versions").max_h(px(80.)).overflow_y_scroll(),
-            );
+            .child(self.version_list(job));
         if !job.missing.is_empty() {
             body = body.child(
                 text(format!("跳过未完成或缺失的图片  {}", job.missing.join("、")), 12., c.warn)

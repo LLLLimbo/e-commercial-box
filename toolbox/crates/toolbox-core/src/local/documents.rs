@@ -1,3 +1,4 @@
+mod images;
 mod transactions;
 use super::{Pending, ViewState};
 use crate::{
@@ -14,6 +15,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub struct Account {
     pub(super) db: Arc<Database>,
     pub user: String,
+    pub(super) draft_root: std::path::PathBuf,
 }
 
 #[derive(Default, Debug)]
@@ -133,6 +135,9 @@ impl Account {
             "DELETE FROM native_documents WHERE user_id=?1 AND kind=?2 AND id=?3",
             params![self.user, D::KIND, id],
         )?;
+        if D::KIND == Draft::KIND {
+            self.clean_images(id);
+        }
         Ok(())
     }
 }

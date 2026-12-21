@@ -31,7 +31,14 @@ pub struct Delivery {
 
 impl Delivery {
     pub fn new(p: &Project, only: Option<&str>, cached: &HashSet<String>, now: DateTime<Utc>) -> Self {
-        let can_fetch = p.writable(now);
+        Self::plan(p, only, cached, p.writable(now))
+    }
+
+    pub fn cached(p: &Project, only: Option<&str>, cached: &HashSet<String>) -> Self {
+        Self::plan(p, only, cached, false)
+    }
+
+    fn plan(p: &Project, only: Option<&str>, cached: &HashSet<String>, can_fetch: bool) -> Self {
         let mut items = p.export_items(only);
         let mut missing = Vec::new();
         let mut versions = Vec::new();

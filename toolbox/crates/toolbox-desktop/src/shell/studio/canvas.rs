@@ -1,7 +1,15 @@
 mod album;
+mod filmstrip;
 use super::*;
 
 impl Desk {
+    pub(in crate::shell) fn original_only(&self) -> bool {
+        let Some(p) = self.book.project() else { return false };
+        let waiting = self.book.runs.latest(&p.id).is_none_or(|r| r.status == Status::WaitingInput);
+        waiting
+            && !p.sections.iter().any(|s| s.active().is_some())
+            && p.assets.iter().any(|a| a.kind == "source_main")
+    }
     pub(super) fn canvas(
         &mut self,
         d: Option<&Draft>,
@@ -11,29 +19,27 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> Div {
         let c = self.c;
+        let original = self.original_only();
         let selected =
             if d.is_some() { self.book.view().selected_source } else { self.book.selected_index() };
-        let total = d.map(|d| d.sources.len()).or_else(|| p.map(|p| p.sections.len())).unwrap_or(0);
+        let total = if original {
+            1
+        } else {
+            d.map(|d| d.sources.len()).or_else(|| p.map(|p| p.sections.len())).unwrap_or(0)
+        };
         let tight = f32::from(w.viewport_size().height) < 800.;
         let mut card = c.panel().p(px(if tight { 10. } else { 14. })).gap(px(12.));
         let top = self.canvas_header(d.is_some(), total, selected, cx);
         card = card.child(top);
         let content = if let Some(d) = d {
             self.source_photo(d, selected)
+        } else if original {
+            p.and_then(|p| p.assets.iter().find(|a| a.kind == "source_main").map(|a| Photo::asset(p, &a.id)))
         } else {
             p.and_then(|p| {
                 self.book.section()?.preview(self.book.preview.as_deref()).map(|a| Photo::asset(p, &a.id))
             })
         };
-        let content = content.or_else(|| {
-            let p = p?;
-            if run.is_some_and(|r| r.status == Status::WaitingInput) || run.is_none() {
-                let source = p.assets.iter().find(|a| a.kind == "source_main")?;
-                Some(Photo::asset(p, &source.id))
-            } else {
-                None
-            }
-        });
         let zoom = self.book.view().zoom;
         let body = if let Some(photo) = content {
             if self.book.layout == Mode::Compare
@@ -50,7 +56,7 @@ impl Desk {
             self.wait_card(run, cx)
         };
         card = card.child(body);
-        if total > 0 && !self.focus_mode {
+        if total > 0 && !original && !self.focus_mode {
             card = card.child(self.filmstrip(d, p, total, selected, tight, cx));
         }
         card
@@ -58,65 +64,6 @@ impl Desk {
 
     fn source_photo(&self, d: &Draft, i: usize) -> Option<Photo> {
         Photo::source(d.sources.get(i)?, d.project_id.as_ref().and_then(|id| self.book.projects.get(id)))
-    }
-
-    fn filmstrip(
-        &mut self,
-        d: Option<&Draft>,
-        p: Option<&Project>,
-        total: usize,
-        selected: usize,
-        tight: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let c = self.c;
-        let (width, height) = if tight { (56., 75.) } else { (68., 90.) };
-        let mut strip = row()
-            .gap(px(8.))
-            .id("thumbs")
-            .flex_shrink_0()
-            .max_w_full()
-            .track_scroll(&self.film_scroll)
-            .overflow_x_scroll();
-        let ordered = p.map(Project::ordered).unwrap_or_default();
-        for i in 0..total {
-            let (photo, label) = if let Some(d) = d {
-                let label = if i == 0 { "主参考图" } else { d.sources[i].reference.role.label() };
-                (self.source_photo(d, i), label.to_owned())
-            } else {
-                let Some(s) = ordered.get(i) else { continue };
-                let label = match s.image_role.as_str() {
-                    "catalog_main" => "主图",
-                    "rich_detail" => "详情",
-                    _ => "附图",
-                };
-                let photo = s.active().map(|a| Photo::asset(p.unwrap(), &a.id));
-                (photo, format!("{label} {:02}", i + 1))
-            };
-            let color = if selected == i { c.primary } else { c.sub };
-            let pending = photo.is_none() && p.is_some_and(|p| self.book.runs.active(&p.id).next().is_some());
-            let frame = if pending {
-                self.shimmer(format!("slot-{i}"), width, height, cx)
-            } else {
-                self.thumb(photo, width, height)
-            };
-            strip = strip.child(
-                self.tap(format!("thumb-{i}"), label.clone(), cx, move |s, w, cx| s.pick(i, w, cx))
-                    .flex_col()
-                    .gap(px(3.))
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .rounded(px(11.))
-                            .p(px(2.))
-                            .border_2()
-                            .border_color(if i == selected { color } else { transparent_black() })
-                            .child(frame),
-                    )
-                    .child(text(label, 11.5, color)),
-            );
-        }
-        row().justify_center().w_full().flex_shrink_0().child(strip)
     }
 
     fn canvas_header(&self, creating: bool, total: usize, selected: usize, cx: &Context<Self>) -> Div {
@@ -130,6 +77,8 @@ impl Desk {
                         s.choose_sources(None, w, cx)
                     }));
             }
+        } else if self.original_only() {
+            top = top.child(text("主参考图", 14., c.text).font_weight(FontWeight::SEMIBOLD)).child(space());
         } else {
             top = top.child(self.modes(cx)).child(space());
             if total > 0 {

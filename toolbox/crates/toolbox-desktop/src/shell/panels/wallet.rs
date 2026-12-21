@@ -3,6 +3,9 @@ use super::*;
 impl Desk {
     pub(in crate::shell) fn open_wallet(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.route(Screen::Wallet, w, cx);
+        if self.local_only() {
+            return;
+        }
         self.refresh_quota();
         self.load_ledger(1);
     }

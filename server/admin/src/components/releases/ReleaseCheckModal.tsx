@@ -8,6 +8,7 @@ import { RELEASE_PLATFORMS } from './ReleasePlatformSummary';
 
 export interface ReleaseCheckModalProps {
   open: boolean;
+  target?: ReleasePlatform;
   onClose: () => void;
 }
 
@@ -42,7 +43,7 @@ function getDeterminationMeta(
   };
 }
 
-export const ReleaseCheckModal: React.FC<ReleaseCheckModalProps> = ({ open, onClose }) => {
+export const ReleaseCheckModal: React.FC<ReleaseCheckModalProps> = ({ open, target, onClose }) => {
   const [form] = Form.useForm<{ platform: ReleasePlatform; currentVersion: string }>();
   const [loading, setLoading] = useState(false);
   const [testedVersion, setTestedVersion] = useState('0.9.0');
@@ -71,7 +72,7 @@ export const ReleaseCheckModal: React.FC<ReleaseCheckModalProps> = ({ open, onCl
         setResult(null);
         onClose();
       })}
-      title="测试客户端更新检测（Tauri v2 Updater 模拟）"
+      title="测试客户端更新检测"
       open={open}
       footer={null}
       width={620}
@@ -79,7 +80,9 @@ export const ReleaseCheckModal: React.FC<ReleaseCheckModalProps> = ({ open, onCl
       <Form
         form={form}
         layout="vertical"
-        initialValues={{ platform: 'windows-x86_64', currentVersion: '0.9.0' }}
+        initialValues={{ platform: target ?? 'windows-x86_64', currentVersion: '0.9.0' }}
+        preserve={false}
+        onValuesChange={() => setResult(null)}
         onFinish={(vals) => void handleRunCheck(vals)}
       >
         <Space align="start" wrap style={{ width: '100%' }}>
@@ -123,7 +126,7 @@ export const ReleaseCheckModal: React.FC<ReleaseCheckModalProps> = ({ open, onCl
             description={determination.desc}
           />
           <div>
-            <Typography.Text strong>Tauri v2 Updater 响应 JSON 预览：</Typography.Text>
+            <Typography.Text strong>更新响应 JSON 预览</Typography.Text>
             <pre
               style={{
                 marginTop: 8,
