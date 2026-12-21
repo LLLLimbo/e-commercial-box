@@ -1,5 +1,7 @@
 sources:
   - ./server/backend
+  - ./toolbox/crates/toolbox-core/src
+  - ./toolbox/crates/toolbox-desktop/src
 
 exclude:
   - /vendor/
@@ -15,6 +17,7 @@ reports:
 requirements:
   exclude:
     - _test\.go$
+    - /tests\.rs$
     - \.test\.tsx?$
     - \.spec\.tsx?$
     - /migrations/

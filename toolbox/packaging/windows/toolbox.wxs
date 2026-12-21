@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="9A7E952D-B8DE-4A72-8841-18C2059D2F1A" Language="2052" Codepage="936"
+           Name="熊掌柜Ozon工具箱 (GPUI)" Manufacturer="熊掌柜" Version="@VERSION@">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" SummaryCodepage="936" />
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的工具箱。" />
+    <Media Id="1" Cabinet="toolbox.cab" EmbedCab="yes" />
+    <Icon Id="ToolboxIcon.exe" SourceFile="icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ToolboxIcon.exe" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="OzonToolboxGPUI">
+          <Component Id="Desktop" Guid="D13E35E6-67D0-45C9-A584-E5EAD996B180" Win64="yes">
+            <File Id="ToolboxApp" Source="toolbox-desktop.exe" KeyPath="yes">
+              <Shortcut Id="StartMenuApp" Directory="ProgramMenuFolder" Advertise="yes"
+                        Name="熊掌柜Ozon工具箱 (GPUI)" WorkingDirectory="INSTALLDIR"
+                        Icon="ToolboxIcon.exe" IconIndex="0" />
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Main" Level="1" Title="熊掌柜Ozon工具箱">
+      <ComponentRef Id="Desktop"/>
+    </Feature>
+  </Product>
+</Wix>

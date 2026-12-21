@@ -9,6 +9,21 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ActiveRuns deliberately excludes private checkpoints and signed URLs.
+func (r *Repo) ActiveRuns(ctx context.Context, userID string) ([]ActiveRun, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT gr.project_id, gr.id, gr.run_type, gr.target_section_id, gr.status, gr.updated_at
+		FROM generation_runs gr
+		JOIN projects p ON p.id = gr.project_id AND p.user_id = gr.user_id
+		WHERE gr.user_id = $1 AND p.deleted_at IS NULL
+		  AND gr.status IN ('PENDING','RUNNING','WAITING_INPUT','WAITING_PROMPTS')
+		ORDER BY gr.updated_at DESC, gr.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ActiveRun])
+}
+
 // HasActiveRun reports whether projectID has any in-flight run.
 func (r *Repo) HasActiveRun(ctx context.Context, projectID string) (bool, error) {
 	var exists bool

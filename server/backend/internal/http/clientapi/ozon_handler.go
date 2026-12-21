@@ -40,6 +40,8 @@ func (h *OzonHandler) RegisterRoutes(rg *gin.RouterGroup, authMW ...gin.HandlerF
 
 	runs := rg.Group("/runs")
 	runs.Use(authMW...)
+	runs.GET("/active", h.activeRuns)
+	runs.GET("/lookup", h.lookupRun)
 	runs.POST("/:runId/answers", h.submitAnswer)
 	runs.POST("/:runId/confirm-copy", h.confirmCopy)
 	runs.POST("/:runId/cancel", h.cancelRun)
@@ -92,6 +94,21 @@ func (h *OzonHandler) startRun(c *gin.Context) {
 	})
 }
 
+func (h *OzonHandler) activeRuns(c *gin.Context) {
+	respondUserCall(c, http.StatusOK, func(uid string) (any, error) {
+		items, err := h.svc.ActiveRuns(c.Request.Context(), uid)
+		return gin.H{"items": items}, err
+	})
+}
+
+func (h *OzonHandler) lookupRun(c *gin.Context) {
+	key := strings.TrimSpace(c.GetHeader(middleware.HeaderIdempotencyKey))
+	respondUserCall(c, http.StatusOK, func(uid string) (any, error) {
+		item, err := h.svc.LookupRun(c.Request.Context(), uid, key)
+		return gin.H{"item": item}, err
+	})
+}
+
 func (h *OzonHandler) getRun(c *gin.Context) {
 	respondUserCall(c, http.StatusOK, func(uid string) (any, error) {
 		return h.svc.GetRun(c.Request.Context(), uid, c.Param("id"), c.Param("runId"))
@@ -131,7 +148,9 @@ func (h *OzonHandler) resumeRun(c *gin.Context) {
 }
 
 func (h *OzonHandler) recompose(c *gin.Context) {
-	var body struct{ Instruction string `json:"instruction"` }
+	var body struct {
+		Instruction string `json:"instruction"`
+	}
 	_ = c.ShouldBindJSON(&body)
 	idem := strings.TrimSpace(c.GetHeader(middleware.HeaderIdempotencyKey))
 	respondUserCall(c, http.StatusCreated, func(uid string) (any, error) {
@@ -140,7 +159,9 @@ func (h *OzonHandler) recompose(c *gin.Context) {
 }
 
 func (h *OzonHandler) repaint(c *gin.Context) {
-	in, ok := bindBody[struct{ Instruction string `json:"instruction"` }](c)
+	in, ok := bindBody[struct {
+		Instruction string `json:"instruction"`
+	}](c)
 	if !ok {
 		return
 	}

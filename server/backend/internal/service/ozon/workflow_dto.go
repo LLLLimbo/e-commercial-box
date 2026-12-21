@@ -8,6 +8,37 @@ import (
 	"e-commercial-box/server/backend/internal/domain"
 )
 
+// ActiveRun identifies work to resume observing after restart or on another device.
+type ActiveRun struct {
+	ProjectID       string           `json:"projectId"`
+	RunID           string           `json:"runId"`
+	RunType         domain.RunType   `json:"runType"`
+	TargetSectionID *string          `json:"targetSectionId,omitempty"`
+	Status          domain.RunStatus `json:"status"`
+	UpdatedAt       time.Time        `json:"updatedAt"`
+}
+
+func (s *Service) ActiveRuns(ctx context.Context, userID string) ([]ActiveRun, error) {
+	return s.repo.ActiveRuns(ctx, userID)
+}
+
+// LookupRun reconciles a lost submission response, including already settled runs.
+func (s *Service) LookupRun(ctx context.Context, userID, key string) (*RunDTO, error) {
+	if key == "" {
+		return nil, domain.NewError(domain.CodeMissingIdempotencyKey, http.StatusBadRequest, "Idempotency-Key is required")
+	}
+	run, err := s.repo.GetRunByIdempotencyKey(ctx, userID, key)
+	if err != nil || run == nil {
+		return nil, err
+	}
+	project, err := s.repo.GetProject(ctx, userID, run.ProjectID)
+	if err != nil || project == nil {
+		return nil, err
+	}
+	dto := s.toRunDTO(ctx, *run)
+	return &dto, nil
+}
+
 // GetRun returns sanitized run status, per-image progress, and optional presigned download URLs.
 func (s *Service) GetRun(ctx context.Context, userID, projectID, runID string) (RunDTO, error) {
 	run, err := s.repo.GetRunByID(ctx, userID, runID)

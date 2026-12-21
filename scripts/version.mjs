@@ -46,9 +46,9 @@ function writeJsonVersion(filePath, version) {
 }
 
 function findCargoPackageSectionRange(lines) {
-  const pkgStart = lines.findIndex((line) => /^\s*\[package\]\s*$/.test(line));
+  const pkgStart = lines.findIndex((line) => /^\s*\[(?:workspace\.)?package\]\s*$/.test(line));
   if (pkgStart === -1) {
-    throw new Error('Cargo.toml is missing [package] section.');
+    throw new Error('Cargo.toml is missing a package version section.');
   }
   let pkgEnd = lines.length;
   for (let i = pkgStart + 1; i < lines.length; i += 1) {
@@ -92,6 +92,25 @@ function writeCargoVersion(filePath, version) {
   fs.writeFileSync(filePath, lines.join(eol), 'utf8');
 }
 
+function desktopLockEntry(rootDir, name) {
+  const pattern = new RegExp(String.raw`(^name = "${name}"\r?\nversion = ")([^"]+)"`, 'm');
+  function readEntry(filePath) {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const match = raw.match(pattern);
+    if (!match) throw new Error(`Missing lock entry for ${name} in ${filePath}`);
+    return { raw, version: match[2] };
+  }
+  return {
+    label: `toolbox/Cargo.lock (${name})`,
+    path: path.join(rootDir, 'toolbox', 'Cargo.lock'),
+    read: filePath => readEntry(filePath).version,
+    write: (filePath, version) => {
+      const { raw } = readEntry(filePath);
+      fs.writeFileSync(filePath, raw.replace(pattern, (_, start) => `${start}${version}"`), 'utf8');
+    },
+  };
+}
+
 function getManifestSpecs(rootDir) {
   return [
     {
@@ -106,6 +125,14 @@ function getManifestSpecs(rootDir) {
       read: readJsonVersion,
       write: writeJsonVersion,
     },
+    {
+      label: 'toolbox/Cargo.toml',
+      path: path.join(rootDir, 'toolbox', 'Cargo.toml'),
+      read: readCargoVersion,
+      write: writeCargoVersion,
+    },
+    desktopLockEntry(rootDir, 'toolbox-core'),
+    desktopLockEntry(rootDir, 'toolbox-desktop'),
     {
       label: 'toolbox/src-tauri/Cargo.toml',
       path: path.join(rootDir, 'toolbox', 'src-tauri', 'Cargo.toml'),
@@ -212,7 +239,7 @@ function runCli(argv) {
       throw new Error('Usage: node scripts/version.mjs set <version>');
     }
     const updated = setVersion(target);
-    process.stdout.write(`Updated all 5 manifests to ${updated}\n`);
+    process.stdout.write(`Updated all manifests to ${updated}\n`);
     return;
   }
   throw new Error('Usage: node scripts/version.mjs <print|check [--tag vX.Y.Z]|set <version>>');

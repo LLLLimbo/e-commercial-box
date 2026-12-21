@@ -35,7 +35,9 @@ func (v staticVerifier) VerifyAccessToken(_ context.Context, _ string) (middlewa
 
 type mockLedger struct{ avail int64 }
 
-func (l *mockLedger) GetAvailableQuota(_ context.Context, _ string) (int64, error) { return l.avail, nil }
+func (l *mockLedger) GetAvailableQuota(_ context.Context, _ string) (int64, error) {
+	return l.avail, nil
+}
 func (l *mockLedger) Reserve(_ context.Context, _, _ string, amt int64, _ string) error {
 	l.avail -= amt
 	return nil
@@ -80,19 +82,20 @@ func assertZeroPromptLeak(t *testing.T, label string, body string) {
 	}
 }
 
-func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
+func newOzonClientFixture(t *testing.T) (*gin.Engine, *ozon.Service, string, []byte) {
+	t.Helper()
 	dbURL := os.Getenv("TEST_DATABASE_URL")
 	s3Ep := os.Getenv("TEST_S3_ENDPOINT")
 	if dbURL == "" || s3Ep == "" {
 		t.Skip("TEST_DATABASE_URL or TEST_S3_ENDPOINT not set")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	db, err := pg.NewPool(ctx, dbURL, 4, 1, 5*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(db.Close)
 
 	s3, err := storage.NewS3Adapter(ctx, config.StorageConfig{
 		Provider: config.StorageProviderRustFS, Endpoint: s3Ep, Region: "us-east-1",
@@ -122,7 +125,9 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 			usrTxt, _ := usr[0].(map[string]any)["text"].(string)
 			var content string
 			if strings.Contains(usrTxt, "anchorAssetId") {
-				var reqObj struct{ AnchorAssetID string `json:"anchorAssetId"` }
+				var reqObj struct {
+					AnchorAssetID string `json:"anchorAssetId"`
+				}
 				_ = json.Unmarshal([]byte(usrTxt), &reqObj)
 				content = `{"name":"Bottle","category":"bottle","uncertainties":[],"ozonAnalysis":{"identity":"glass bottle","references":[{"assetId":"` + reqObj.AnchorAssetID + `","role":"same_product","reason":"ok"}],"facts":[{"id":"f1","claim":"прозрачное стекло","sourceId":"` + reqObj.AnchorAssetID + `","kind":"material"}],"sellingPoints":[{"id":"sp1","category":"usage_scene","buyerNeed":"Daily hydration","feature":"Glass body","benefit":"Pure taste","basis":"direct","factIds":["f1"],"claimBoundary":"None","priority":"high"}]}}`
 			} else if strings.Contains(sys, "商品规划模型") {
@@ -143,7 +148,7 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 			_, _ = w.Write(imgBytes)
 		}
 	}))
-	defer evoSrv.Close()
+	t.Cleanup(evoSrv.Close)
 
 	llmID, imgID := uuid.NewString(), uuid.NewString()
 	_, _ = db.Pool().Exec(ctx, `INSERT INTO ai_providers (id,name,pool_type,protocol,base_url,api_key_encrypted,model_id,priority,weight,max_concurrency,enabled) VALUES ($1,'llm','llm_vision','openai_chat',$2,$3,'gpt-6-luna',1,100,5,true)`, llmID, evoSrv.URL, encKey)
@@ -155,13 +160,13 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 	_ = svc.EnsureSeeded(ctx)
 	wCtx, wCancel := context.WithCancel(context.Background())
 	svc.StartQueueWorkers(wCtx)
-	defer func() {
+	t.Cleanup(func() {
 		wCancel()
 		svc.WaitQueueWorkers(5 * time.Second)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM ai_providers WHERE id IN ($1,$2)`, llmID, imgID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM projects WHERE user_id=$1`, userID)
 		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID)
-	}()
+	})
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -170,6 +175,12 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 	NewProjectHandler(svc, nil).RegisterRoutes(v1, authMW)
 	NewOzonHandler(svc, nil).RegisterRoutes(v1, authMW)
 
+	return r, svc, userID, imgBytes
+}
+
+func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
+	r, svc, userID, imgBytes := newOzonClientFixture(t)
+	ctx := t.Context()
 	doReq := func(method, path, body, idem string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer tok")
@@ -188,12 +199,16 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 		t.Fatalf("create project: %d %s", cw.Code, cw.Body.String())
 	}
 	assertZeroPromptLeak(t, "POST /projects", cw.Body.String())
-	var createEnv struct{ Data ozon.ProjectDetail `json:"data"` }
+	var createEnv struct {
+		Data ozon.ProjectDetail `json:"data"`
+	}
 	_ = json.Unmarshal(cw.Body.Bytes(), &createEnv)
 	pid := createEnv.Data.ID
 
 	pw := doReq("POST", "/projects/"+pid+"/assets/presign-upload", `{"fileName":"a.png","mimeType":"image/png","fileSize":`+jsonNum(len(imgBytes))+`,"kind":"source_main"}`, "")
-	var preEnv struct{ Data ozon.PresignUploadOutput `json:"data"` }
+	var preEnv struct {
+		Data ozon.PresignUploadOutput `json:"data"`
+	}
 	_ = json.Unmarshal(pw.Body.Bytes(), &preEnv)
 	putReq, _ := http.NewRequest(http.MethodPut, preEnv.Data.UploadURL, bytes.NewReader(imgBytes))
 	putReq.Header.Set("Content-Type", "image/png")
@@ -210,7 +225,9 @@ func TestClientAPIZeroPromptLeakAnd7DayGate(t *testing.T) {
 		t.Fatalf("start run: %d %s (directErr=%v)", rw.Code, rw.Body.String(), directErr)
 	}
 	assertZeroPromptLeak(t, "POST /runs", rw.Body.String())
-	var runEnv struct{ Data ozon.RunDTO `json:"data"` }
+	var runEnv struct {
+		Data ozon.RunDTO `json:"data"`
+	}
 	_ = json.Unmarshal(rw.Body.Bytes(), &runEnv)
 	runID := runEnv.Data.ID
 

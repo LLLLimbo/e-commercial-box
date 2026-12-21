@@ -1,0 +1,33 @@
+[package]
+name = "toolbox-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+chrono.workspace = true
+dirs = "6"
+eventsource-stream = "0.2"
+futures-util = "0.3"
+hex = "0.4"
+image.workspace = true
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+minisign-verify = "0.2"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tempfile.workspace = true
+thiserror = "2"
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["io","rt"] }
+uuid.workspace = true
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+wiremock = "0.6"

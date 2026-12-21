@@ -107,7 +107,7 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add VERSION toolbox/package.json toolbox/src-tauri/Cargo.toml toolbox/src-tauri/tauri.conf.json server/admin/package.json
+          git add VERSION toolbox/Cargo.toml toolbox/Cargo.lock toolbox/package.json toolbox/src-tauri/Cargo.toml toolbox/src-tauri/tauri.conf.json server/admin/package.json
           git commit -m "chore(release): bump version to ${NEXT_TAG}"
           git tag -a "$NEXT_TAG" -m "Release ${NEXT_TAG}"
 

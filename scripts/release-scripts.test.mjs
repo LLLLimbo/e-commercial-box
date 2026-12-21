@@ -28,6 +28,11 @@ function createMockRepo(version = '1.0.0') {
 
   fs.mkdirSync(path.join(root, 'toolbox', 'src-tauri'), { recursive: true });
   fs.mkdirSync(path.join(root, 'server', 'admin'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'toolbox', 'Cargo.toml'),
+    '[workspace.package]\nversion = "' + version + '"\n[workspace.dependencies]\nserde = "1"\n');
+  const packages = ['toolbox-core', 'toolbox-desktop', 'third-party'].map(name =>
+    '[[package]]\nname = "' + name + '"\nversion = "' + version + '"\n');
+  fs.writeFileSync(path.join(root, 'toolbox', 'Cargo.lock'), packages.join('\n'));
 
   fs.writeFileSync(
     path.join(root, 'toolbox', 'package.json'),
@@ -95,10 +100,15 @@ describe('version.mjs validation helpers', () => {
 });
 
 describe('version.mjs manifest sync and verification', () => {
-  it('updates all 5 manifests without touching Cargo.toml dependency versions', () => {
+  it('updates the desktop workspace and both lock entries without changing dependencies', () => {
     const root = createMockRepo('1.0.0');
     const updated = setVersion('1.2.0-rc.1', root);
     assert.equal(updated, '1.2.0-rc.1');
+    const workspace = fs.readFileSync(path.join(root, 'toolbox', 'Cargo.toml'), 'utf8');
+    const lock = fs.readFileSync(path.join(root, 'toolbox', 'Cargo.lock'), 'utf8');
+    assert.match(workspace, /version = "1\.2\.0-rc\.1"/);
+    assert.equal(lock.match(/version = "1\.2\.0-rc\.1"/g)?.length, 2);
+    assert.match(lock, /name = "third-party"\nversion = "1\.0\.0"/);
 
     const cargoText = fs.readFileSync(path.join(root, 'toolbox', 'src-tauri', 'Cargo.toml'), 'utf8');
     assert.match(cargoText, /\[package\][\s\S]*version = "1\.2\.0-rc\.1"/);
@@ -108,6 +118,8 @@ describe('version.mjs manifest sync and verification', () => {
     const checkRes = checkVersions({ rootDir: root, expectedTag: 'v1.2.0-rc.1' });
     assert.equal(checkRes.version, '1.2.0-rc.1');
     assert.equal(checkRes.prerelease, true);
+    fs.writeFileSync(path.join(root, 'toolbox', 'Cargo.lock'), lock.replace('1.2.0-rc.1', '1.2.0'));
+    assert.throws(() => checkVersions({ rootDir: root }), /Version mismatch/);
   });
 
   it('fails checkVersions on manifest drift or tag mismatch', () => {

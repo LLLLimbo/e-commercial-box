@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: "22"
       - name: Run release script unit tests
-        run: node --test scripts/release-scripts.test.mjs scripts/auto-version.test.mjs
+        run: node --test scripts/release-scripts.test.mjs scripts/auto-version.test.mjs scripts/gpui-packaging.test.mjs
       - name: Verify VERSION consistency across manifests
         run: node scripts/version.mjs check
 
@@ -76,9 +76,17 @@ jobs:
           AWS_SECRET_ACCESS_KEY: rustfsadmin
           AWS_DEFAULT_REGION: us-east-1
 
-      - name: Run Go tests
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: toolbox
+          key: native-contract
+      - name: Prepare native API contract test
+        working-directory: toolbox
+        run: cargo test --locked -p toolbox-core --test server --no-run
+      - name: Run Go and native API integration tests
         working-directory: server/backend
         env:
+          TOOLBOX_TEST_NATIVE: "1"
           GOTOOLCHAIN: go1.27.3
           TEST_DATABASE_URL: postgres://ozon:ozon_ci_password@127.0.0.1:5432/ozon_studio?sslmode=disable
           TEST_S3_ENDPOINT: http://127.0.0.1:9000
