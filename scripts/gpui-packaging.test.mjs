@@ -101,3 +101,50 @@ test('a failed app check still detaches the mounted DMG', async t => {
   assert(args.includes('-nobrowse'));
   assert.deepEqual(detach, ['hdiutil', 'detach', args[args.indexOf('-mountpoint') + 1]]);
 });
+
+test('the tagged release packages the verified GPUI ref and keeps legacy downloads separate', () => {
+  const ci = read('.github/workflows/gpui.yml');
+  const release = read('.github/workflows/release.yml');
+  assert.match(release, /uses: \.\/\.github\/workflows\/gpui\.yml\s+with:\s+release_ref: \$\{\{ needs\.verify-version\.outputs\.checkout_ref \}\}/);
+  assert.match(ci, /ref: \$\{\{ inputs\.release_ref \|\| github\.sha \}\}/);
+  assert.match(ci, /inputs\.release_ref && 'release-gpui'/);
+  assert.match(release, /node scripts\/stage-gpui-release\.mjs/);
+  assert.match(release, /actions\/attest@/);
+  assert.match(release, /--verify-tag/);
+  assert.match(release, /assets\/releases\/gpui-\$\{platform\}/);
+  assert.doesNotMatch(release, /tauri-action|tauri build|src-tauri\/target|stage-release-assets\.mjs/);
+});
+
+test('stable release contains eight native files, server archives, admin and one checksum list', async t => {
+  const { stage } = await import('./stage-gpui-release.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'gpui-release-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dest = join(dir, 'result');
+  const files = [
+    'ozon-server-' + version + '-linux-amd64.tar.gz',
+    'ozon-server-' + version + '-linux-arm64.tar.gz',
+    'ozon-admin-' + version + '-web.tar.gz',
+  ];
+  const line = name => createHash('sha256').update(name).digest('hex') + '  ' + name;
+  for (const platform of ['windows-x86_64', 'macos-x86_64', 'macos-aarch64']) {
+    const group = artifacts(platform, version).files;
+    files.push(...group);
+    writeFileSync(join(dir, platform + '-SHA256SUMS'), group.map(line).join('\n') + '\n');
+  }
+  const legacy = 'ozon-toolbox-' + version + '-windows-x86_64-setup.exe';
+  writeFileSync(join(dir, legacy), 'legacy');
+  for (const name of files) writeFileSync(join(dir, name), name);
+  const check = () => stage(dir, dest, version);
+  rmSync(join(dir, files[0]));
+  assert.throws(check);
+  writeFileSync(join(dir, files[0]), '');
+  assert.throws(check);
+  writeFileSync(join(dir, files[0]), files[0]);
+  writeFileSync(join(dir, files[5]), 'tampered');
+  assert.throws(check, /mismatched checksum/);
+  writeFileSync(join(dir, files[5]), files[5]);
+  check();
+  const { readdirSync } = await import('node:fs');
+  assert.deepEqual(readdirSync(dest).sort(), ['SHA256SUMS.txt', ...files].sort());
+  assert.equal(readFileSync(join(dest, 'SHA256SUMS.txt'), 'utf8'), files.sort().map(line).join('\n') + '\n');
+});

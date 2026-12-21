@@ -5,9 +5,9 @@
 
 ---
 
-## 原生 GPUI 预览与更新
+## 原生 GPUI 发布与更新
 
-[GPUI Desktop](../.github/workflows/gpui.yml) 由 `feature/gpui-*` 分支推送、关联路径的拉取请求或手动操作触发。三个目标使用同一 `VERSION`，预览打包接受 `X.Y.Z`。每个目标归档完整安装文件和 `<platform>-SHA256SUMS`。此工作流仅有仓库内容读取权限，不创建 GitHub Release，不登记线上更新。下文的标签发布流程继续对应已有 Tauri 分发渠道。
+[GPUI Desktop](../.github/workflows/gpui.yml) 由 `feature/gpui-*` 分支推送、关联路径的拉取请求或手动操作触发。三个目标使用同一 `VERSION`，预览打包接受 `X.Y.Z`。每个目标归档完整安装文件和 `<platform>-SHA256SUMS`。此工作流仅有仓库内容读取权限。2.0.0 起，[Release](../.github/workflows/release.yml) 使用同一工作流构建已校验的提交，将原生桌面包与同版本服务端和管理后台一起发布。独立分支构建不发布 GitHub Release。线上更新登记与 GitHub 文件分发相互独立。
 
 服务端应用 [000002](../server/backend/migrations/000002_gpui_release_channels.up.sql) 后支持 `gpui-windows-x86_64`、`gpui-macos-aarch64` 和 `gpui-macos-x86_64`。原生客户端通过 `/api/v1/app/update/gpui-<platform>/<version>` 查询。管理后台的对象键前缀为 `assets/releases/gpui-<platform>/<version>/`。原生 Windows 更新上传 NSIS 安装器，macOS 更新上传对应架构的 PKG。MSI、DMG 和应用归档独立分发。MSI 安装目录内的 `managed-msi.txt` 标识全机安装，更新对话框仅提示使用新版 MSI。已有原生发布记录时数据库拒绝直接回退到旧平台约束。
 
@@ -23,7 +23,7 @@
 
 Minisign 可信注释为 `toolbox-desktop <platform> <version>`，平台值为不含 `gpui-` 前缀的架构名。先完成平台签名和公证，再对最终安装器签名。版本、平台、文件内容或签名不匹配时保留现有应用。
 
-预览 CI 不提供正式签名私钥。正式分发须核验旧版安装目录、登录凭据、缓存、升级与回退。独立渠道通过验收前不得将原生安装器登记到旧端更新地址或提高旧端最低版本。
+2.0.0 采用 GitHub 手动下载，Windows 无发布者代码签名，macOS 使用临时签名且未公证。在线安装更新未启用。正式推送前须核验平台签名、公证、旧版安装目录、登录凭据、缓存、升级与回退。独立渠道通过验收前不得将原生安装器登记到旧端更新地址或提高旧端最低版本。
 
 ## 1. 为什么采用 Monorepo 统一锁步版本
 
@@ -70,6 +70,8 @@ Minisign 可信注释为 `toolbox-desktop <platform> <version>`，平台值为�
 
 ### 3.2 预发布生命周期
 
+原生桌面安装器接受 `X.Y.Z` 正式版本。GPUI 预览使用独立分支构建。下列带后缀的版本适用于支持预发布标记的旧版工具链。
+
 ```text
 vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.Y.Z (正式版)
   内部联调/冒烟        灰度/内测验证        发版冻结候选       全量正式发布
@@ -103,7 +105,7 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
   node scripts/version.mjs check
   node scripts/version.mjs check --tag v1.0.0
   ```
-- **一键升级全部 5 处版本号**：
+- **一键升级版本清单及锁文件**：
   ```bash
   node scripts/version.mjs set 1.1.0
   ```
@@ -118,7 +120,7 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
   - 支持 `./ozon-server --version` / `-version` / `version` 直接输出版本信息并退出。
   - 启动日志打印 `version=<ver>`，且 `GET /healthz` 返回体包含 `"version"` 字段。
   - [`server/backend/Dockerfile`](../server/backend/Dockerfile) 支持 `APP_VERSION` / `APP_COMMIT` / `APP_BUILD_TIME` 构建参数。
-- **桌面客户端前端（`toolbox`）**：[`toolbox/vite.config.ts`](../toolbox/vite.config.ts) 与 [`toolbox/vitest.config.ts`](../toolbox/vitest.config.ts) 在构建/测试时自动读取 `toolbox/package.json` 的 `version` 注入 `__APP_VERSION__`，驱动请求头 `X-Client-Version` 及界面版本展示。
+- **原生客户端**从 Cargo 读取 `CARGO_PKG_VERSION`。旧版桌面前端（`toolbox`）：[`toolbox/vite.config.ts`](../toolbox/vite.config.ts) 与 [`toolbox/vitest.config.ts`](../toolbox/vitest.config.ts) 在构建/测试时自动读取 `toolbox/package.json` 的 `version` 注入 `__APP_VERSION__`，驱动请求头 `X-Client-Version` 及界面版本展示。
 
 ---
 
@@ -136,7 +138,7 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 2. **CI 门禁（`ci`）**：复用 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 执行全量测试与质量门禁。
 3. **版本提交与打 Tag（`tag-release`）**：
    - 使用 `concurrency: auto-release-main`（`cancel-in-progress: false`）与推送前 `origin/main` SHA 原子校验防止并发覆盖。
-   - 调用 `node scripts/version.mjs set <next>` 同步全部 5 个清单文件，以 `github-actions[bot]` 提交 `chore(release): bump version to vX.Y.Z`，并原子推送 `main` 与带附注 Tag `vX.Y.Z`。
+   - 调用 `node scripts/version.mjs set <next>` 同步全部版本清单及锁文件，以 `github-actions[bot]` 提交 `chore(release): bump version to vX.Y.Z`，并原子推送 `main` 与带附注 Tag `vX.Y.Z`。
 4. **免 PAT 全平台发版（`release`）**：由于默认 `GITHUB_TOKEN` 推送 Tag 不会触发其他 `on: push.tags` 工作流，`auto-release.yml` 直接通过 `workflow_call` 调用 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（传入新打出的 `vX.Y.Z` Tag 与 `skip_ci: true`），在不重复跑 CI 的前提下完成 `build-server` / `build-admin` / `build-toolbox` 全平台构建与 GitHub Release 发布。
    - `chore(release): bump version to vX.Y.Z` 提交本身会被 `isReleaseCommit` 识别并跳过，从而彻底避免循环触发。
 
@@ -145,25 +147,25 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 - **仅提交文档/测试/杂项/CI**：使用 `docs:`、`style:`、`test:`、`chore:`、`ci:` 等非发布型前缀提交，不会触发发版。
 - **包含功能或修复提交但暂不发版**：在 `HEAD` 提交标题或正文中加入 `[skip release]`（或 `[release skip]`），本次推送将跳过自动发版。注意：被标记 `[skip release]` 的单条提交在计算 Bump 位时也会被忽略，直到后续出现新的可发版提交为止。
 
-### 5.3 手动发版与预发布流程（`v*.*.*` Tag）
+### 5.3 手动发版流程（`v*.*.*` Tag）
 
-当需要发布预发布版（`-alpha.N` / `-beta.N` / `-rc.N`）或精确控制版本号时，沿用手动 Tag 发版（无需依赖自动发版）：
+需要精确控制版本号时，沿用手动 Tag 发版（无需依赖自动发版）：
 
 1. 确保 `main` 分支工作区干净，且最新提交已通过 CI。
 2. 在 `main` 上执行版本升级并提交（提交前缀 `chore(release):` 会自动跳过 `auto-release.yml`，不会重复触发）：
    ```bash
-   node scripts/version.mjs set 1.1.0-rc.1
+   node scripts/version.mjs set 2.0.0
    node scripts/version.mjs check
    git add VERSION toolbox/Cargo.toml toolbox/Cargo.lock toolbox/package.json toolbox/src-tauri/Cargo.toml toolbox/src-tauri/tauri.conf.json server/admin/package.json
-   git commit -m "chore(release): bump version to v1.1.0-rc.1"
+   git commit -m "chore(release): bump version to v2.0.0"
    git push origin main
    ```
 3. 创建带附注的 Git Tag 并推送，直接触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)：
    ```bash
-   git tag -a v1.1.0-rc.1 -m "Release v1.1.0-rc.1"
-   git push origin v1.1.0-rc.1
+   git tag -a v2.0.0 -m "Release v2.0.0"
+   git push origin v2.0.0
    ```
-4. `release.yml` 自动执行 `verify-version` → `ci` → `build-server` & `build-admin` & `build-toolbox` → `publish-release`（汇总生成 `SHA256SUMS.txt`，自动创建/更新 GitHub Release 并生成变更日志 [`.github/release.yml`](../.github/release.yml)）。
+4. `release.yml` 自动执行 `verify-version` → `ci` → `build-server` & `build-admin` & `build-toolbox` → `assemble` → `publish-release`。发布说明优先使用 `docs/releases/<tag>.md`，缺省时由 GitHub 自动生成。
 
 ### 5.4 补丁与紧急修复（Hotfix）规则
 
@@ -179,18 +181,14 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 
 ## 6. Release 产物清单与命名规范
 
-由于桌面端 `productName` 为中文（`熊掌柜Ozon工具箱`），[`scripts/stage-release-assets.mjs`](../scripts/stage-release-assets.mjs) 会在上传前统一将安装包重命名为全 ASCII 文件名，确保跨平台下载 URL 与校验和脚本稳定可靠。
+[汇总脚本](../scripts/stage-gpui-release.mjs) 校验平台清单和安装文件的 SHA-256，要求所有归档存在且非空。演练产出 `verified-release-assets`，正式发布时再次比对 Git Tag、提交和校验和，再为下载文件生成 GitHub 构建来源证明。
 
-| 平台/组件 | GitHub Release 文件名 | 说明 |
-| :--- | :--- | :--- |
-| **服务端 (Linux amd64)** | `ozon-server-<ver>-linux-amd64.tar.gz` | 内含静态编译 `ozon-server` 二进制与 `migrations/` 目录 |
-| **服务端 (Linux arm64)** | `ozon-server-<ver>-linux-arm64.tar.gz` | 内含静态编译 `ozon-server` 二进制与 `migrations/` 目录 |
-| **管理后台 (Web 静态资源)** | `ozon-admin-<ver>-web.tar.gz` | `server/admin/dist/` 生产构建产物 |
-| **客户端 (Windows x64 NSIS)** | `ozon-toolbox-<ver>-windows-x86_64-setup.exe` | 桌面端 Windows 安装包（正式版 & 预发布版均构建） |
-| **客户端 (Windows x64 MSI)** | `ozon-toolbox-<ver>-windows-x86_64.msi` | **仅正式版构建**（WiX MSI `ProductVersion` 不支持 SemVer 预发布后缀） |
-| **客户端 (macOS Apple Silicon)** | `ozon-toolbox-<ver>-macos-aarch64.dmg` | macOS ARM64 磁盘映像安装包 |
-| **客户端 (macOS Intel)** | `ozon-toolbox-<ver>-macos-x86_64.dmg` | macOS x64 磁盘映像安装包 |
-| **自动更新包与签名** | `*.exe.sig` / `*.msi.sig` / `*.app.tar.gz` / `*.app.tar.gz.sig` | 当配置 `TAURI_SIGNING_PRIVATE_KEY` Secret 时生成 |
+| 组件 | 文件名 | 内容 |
+| --- | --- | --- |
+| Linux 服务端 | `ozon-server-<ver>-linux-<arch>.tar.gz` | amd64、arm64，内含二进制与数据库迁移 |
+| 管理后台 | `ozon-admin-<ver>-web.tar.gz` | 静态资源 |
+| Windows x64 | `ozon-toolbox-gpui-<ver>-windows-x86_64` | `-setup.exe` 和 `.msi` |
+| macOS | `ozon-toolbox-gpui-<ver>-macos-<arch>` | aarch64 和 x86_64 各含 `.app.tar.gz`、`.dmg`、`.pkg` |
 | **完整性校验** | `SHA256SUMS.txt` | 所有已发布资产按文件名排序的 SHA-256 校验和 |
 
 ---
@@ -201,9 +199,7 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 
 | 类型 | 名称 | 必填 | 用途说明 |
 | :--- | :--- | :--- | :--- |
-| **Variable** | `VITE_API_BASE_URL` | 否 | 桌面客户端生产 API 域名，默认 `https://ecommercialbox.xzg.info` |
-| **Secret** | `TAURI_SIGNING_PRIVATE_KEY` | 否 | Tauri Ed25519 更新签名私钥；配置后生成 `.sig` / `.app.tar.gz` 更新产物，未配置时自动降级为无签名构建 |
-| **Secret** | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 否 | `TAURI_SIGNING_PRIVATE_KEY` 对应的私钥密码（如有） |
+| **Variable** | `TOOLBOX_UPDATE_PUBLIC_KEY` | 否 | 原生更新公钥，见签名条件 |
 | **Variable** | `ENABLE_S3_RELEASE_SYNC` | 否 | 设为 `true` 时，在 `publish-release` 阶段自动将客户端安装包同步上传至自建 RustFS（`workflow_dispatch` 也可单独勾选 `upload_to_s3`） |
 | **Secret** | `S3_ENDPOINT` | 同步时必填 | 自建 RustFS 服务端点（如 `https://oss.xzg.info`） |
 | **Secret** | `S3_BUCKET` | 同步时必填 | RustFS 存储桶名称（如 `e-commercial-box`） |
@@ -211,8 +207,8 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 | **Secret** | `S3_SECRET_KEY` | 同步时必填 | RustFS Secret Key |
 | **Secret** | `S3_REGION` | 否 | S3 Region，默认 `us-east-1` |
 
-- 当开启同步（`upload_to_s3 == true` 或 `vars.ENABLE_S3_RELEASE_SYNC == 'true'`）且 S3 Secrets 完整时，[`.github/workflows/release.yml`](../.github/workflows/release.yml) 会使用 Path-Style S3 将 `windows-x86_64`、`macos-aarch64`、`macos-x86_64` 客户端安装包及签名产物上传至：
+- 当开启同步（`upload_to_s3 == true` 或 `vars.ENABLE_S3_RELEASE_SYNC == 'true'`）且 S3 Secrets 完整时，[`.github/workflows/release.yml`](../.github/workflows/release.yml) 会使用 Path-Style S3 将 `windows-x86_64`、`macos-aarch64`、`macos-x86_64` 原生安装包上传至：
   ```text
-  assets/releases/{platform}/{version}/{filename}
+  assets/releases/gpui-{platform}/{version}/{filename}
   ```
 - 若未开启同步或任一必填 S3 Secret 缺失，流水线会打印提示并自动跳过上传，不影响 GitHub Release 发布。

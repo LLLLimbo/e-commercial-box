@@ -51,7 +51,7 @@
 
 ## 分发
 
-[GPUI Desktop](../.github/workflows/gpui.yml) 构建独立预览包。[正式发布流程](../.github/workflows/release.yml)保留旧版渠道。两端使用同一应用标识和数据目录，切换前需退出另一客户端。隔离环境的调试入口见[开发说明](../toolbox/README.md)。
+[GPUI Desktop](../.github/workflows/gpui.yml) 在分支上构建独立预览包。[正式发布流程](../.github/workflows/release.yml)从 2.0.0 开始按标签构建原生版本。旧版和原生版的更新渠道相互独立。两端使用同一应用标识和数据目录，切换前需退出另一客户端。隔离环境的调试入口见[开发说明](../toolbox/README.md)。
 
 | 目标 | 交付文件 | GPUI 更新渠道 | 在线更新文件 |
 | --- | --- | --- | --- |
@@ -63,4 +63,4 @@ Windows 个人安装版通过 NSIS 更新。为所有用户安装的 MSI 版会�
 
 启用原生渠道前，服务端需应用[渠道迁移](../server/backend/migrations/000002_gpui_release_channels.up.sql)。自动检查在启动时和每 4 小时进行，设置页可手动检查。HTTP 426 或强制更新会暂停云端请求。本机内容保留。下载的安装器必须通过版本、平台和 Minisign 签名校验才能启动。
 
-预览产物不向正式用户推送。正式切换需要平台证书、Apple 公证、更新签名与旧版实机覆盖升级及数据回退验收。详见[版本与发布](versioning-and-release.md)。
+[2.0.0 正式版](https://github.com/LLLLimbo/e-commercial-box/releases/tag/v2.0.0)提供手动下载。Windows 安装包没有发布者代码签名，macOS 应用采用临时签名，未经 Apple 公证。此版本不提供在线安装更新。自动推送前需完成发布签名、公证、更新验签及旧版实机升级和回退验收。详见[版本与发布](versioning-and-release.md)。

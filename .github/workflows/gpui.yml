@@ -2,6 +2,12 @@ name: GPUI Desktop
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_ref:
+        description: "Verified release commit for native packaging"
+        required: false
+        type: string
+        default: ""
   push:
     branches: ["feature/gpui-*"]
   pull_request:
@@ -43,6 +49,9 @@ jobs:
       TOOLBOX_UPDATE_PUBLIC_KEY: ${{ vars.TOOLBOX_UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -79,7 +88,7 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
           cargo build --release --locked --target ${{ matrix.target }} -p toolbox-desktop
-      - name: Bundle native preview
+      - name: Bundle native desktop
         run: >-
           node scripts/package-gpui.mjs ${{ matrix.platform }}
           toolbox/target/${{ matrix.target }}/release/toolbox-desktop${{ matrix.suffix }}
@@ -92,6 +101,6 @@ jobs:
           toolbox/target/${{ matrix.target }}/release/toolbox-desktop${{ matrix.suffix }}
       - uses: actions/upload-artifact@v4
         with:
-          name: gpui-${{ matrix.platform }}
+          name: ${{ inputs.release_ref && 'release-gpui' || 'gpui' }}-${{ matrix.platform }}
           path: build/gpui/
           if-no-files-found: error

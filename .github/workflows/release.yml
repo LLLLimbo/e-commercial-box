@@ -72,18 +72,21 @@ jobs:
       - name: Validate release tag and VERSION single source of truth
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
             node scripts/version.mjs check --tag "$TAG"
             if [ "${{ inputs.dry_run }}" = "true" ]; then
               DRY_RUN="true"
             else
               DRY_RUN="false"
             fi
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
+          elif [ "${{ github.ref_type }}" = "tag" ] && [ "${{ inputs.dry_run }}" != "true" ]; then
+            TAG="$REF_NAME"
             node scripts/version.mjs check --tag "$TAG"
             DRY_RUN="false"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
@@ -218,129 +221,77 @@ jobs:
           if-no-files-found: error
 
   build-toolbox:
-    name: Build Toolbox (${{ matrix.platform }})
+    name: Build Native Desktop
     needs: [verify-version, ci]
     if: ${{ !cancelled() && needs.verify-version.result == 'success' && (needs.ci.result == 'success' || needs.ci.result == 'skipped') }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-x86_64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - platform: macos-aarch64
-            os: macos-latest
-            target: aarch64-apple-darwin
-          - platform: macos-x86_64
-            os: macos-latest
-            target: x86_64-apple-darwin
+    uses: ./.github/workflows/gpui.yml
+    with:
+      release_ref: ${{ needs.verify-version.outputs.checkout_ref }}
+
+  assemble:
+    name: Verify & Assemble Release Assets
+    needs: [verify-version, build-server, build-admin, build-toolbox]
+    if: ${{ !cancelled() && needs.verify-version.result == 'success' && needs.build-server.result == 'success' && needs.build-admin.result == 'success' && needs.build-toolbox.result == 'success' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.verify-version.outputs.checkout_ref }}
-
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: toolbox/src-tauri
-          prefix-key: release-${{ matrix.platform }}
-
-      - name: Install frontend dependencies
-        working-directory: toolbox
-        run: npm ci || npm install
-
-      - name: Build Tauri bundle (signed when TAURI_SIGNING_PRIVATE_KEY secret is configured)
-        working-directory: toolbox
-        shell: bash
-        env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://ecommercialbox.xzg.info' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-          PLATFORM: ${{ matrix.platform }}
-          TARGET: ${{ matrix.target }}
-          IS_PRERELEASE: ${{ needs.verify-version.outputs.is_prerelease }}
-        run: |
-          set -euo pipefail
-          ARGS=(--target "$TARGET" --verbose)
-
-          # WiX MSI ProductVersion rejects SemVer pre-release identifiers; ship NSIS on Windows pre-releases.
-          if [ "$PLATFORM" = "windows-x86_64" ] && [ "$IS_PRERELEASE" = "true" ]; then
-            ARGS+=(--bundles nsis)
-          fi
-
-          if [ "$HAS_SIGNING_KEY" != "true" ]; then
-            trap 'rm -f src-tauri/tauri.nosign.conf.json' EXIT
-            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > src-tauri/tauri.nosign.conf.json
-            ARGS+=(--config src-tauri/tauri.nosign.conf.json)
-          fi
-
-          npx tauri build "${ARGS[@]}"
-
-      - name: Normalize release asset filenames
-        shell: bash
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          TARGET: ${{ matrix.target }}
-          VERSION: ${{ needs.verify-version.outputs.version }}
-          IS_PRERELEASE: ${{ needs.verify-version.outputs.is_prerelease }}
-        run: |
-          set -euo pipefail
-          if [ "$IS_PRERELEASE" = "true" ]; then
-            node scripts/stage-release-assets.mjs \
-              --platform "$PLATFORM" \
-              --version "$VERSION" \
-              --bundle-dir "toolbox/src-tauri/target/${TARGET}/release/bundle" \
-              --out-dir staged-assets \
-              --prerelease
-          else
-            node scripts/stage-release-assets.mjs \
-              --platform "$PLATFORM" \
-              --version "$VERSION" \
-              --bundle-dir "toolbox/src-tauri/target/${TARGET}/release/bundle" \
-              --out-dir staged-assets
-          fi
-
-      - name: Upload staged toolbox installers
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-toolbox-${{ matrix.platform }}
-          path: staged-assets/*
-          if-no-files-found: error
-
-  publish-release:
-    name: Publish GitHub Release
-    needs: [verify-version, build-server, build-admin, build-toolbox]
-    if: ${{ !cancelled() && needs.verify-version.result == 'success' && needs.build-server.result == 'success' && needs.build-admin.result == 'success' && needs.build-toolbox.result == 'success' && needs.verify-version.outputs.dry_run != 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download all release artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           pattern: release-*
           merge-multiple: true
-          path: release-assets
-
-      - name: Generate SHA256SUMS.txt
-        shell: bash
+          path: incoming
+      - name: Check installer manifests and package contents
         run: |
-          set -euo pipefail
-          (
-            cd release-assets
-            LC_ALL=C ls -1 | grep -v '^SHA256SUMS\.txt$' | sort | xargs sha256sum > /tmp/SHA256SUMS.txt
-            mv /tmp/SHA256SUMS.txt ./SHA256SUMS.txt
-          )
-          cat release-assets/SHA256SUMS.txt
+          node scripts/stage-gpui-release.mjs incoming release-assets
+          cd release-assets
+          sha256sum --check SHA256SUMS.txt
+          for file in ozon-server-*.tar.gz ozon-admin-*.tar.gz; do
+            tar -tzf "$file" > /dev/null
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-assets
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [verify-version, assemble]
+    if: ${{ !cancelled() && needs.verify-version.result == 'success' && needs.assemble.result == 'success' && needs.verify-version.outputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-version.outputs.checkout_ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release-assets
+          path: release-assets
+      - name: Confirm exact tag and checksums
+        env:
+          TAG: ${{ needs.verify-version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$(git rev-parse HEAD)"
+          cd release-assets
+          sha256sum --check SHA256SUMS.txt
+      - name: Attest build provenance for release downloads
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: release-assets/*
+          create-storage-record: false
 
       - name: Create or update GitHub Release
         shell: bash
@@ -358,8 +309,13 @@ jobs:
               release-assets/*
               --repo "$GITHUB_REPOSITORY"
               --title "Release $TAG"
-              --generate-notes
+              --verify-tag
             )
+            if [ -s "docs/releases/$TAG.md" ]; then
+              CREATE_ARGS+=(--notes-file "docs/releases/$TAG.md")
+            else
+              CREATE_ARGS+=(--generate-notes)
+            fi
             if [ "$IS_PRERELEASE" = "true" ]; then
               CREATE_ARGS+=(--prerelease --latest=false)
             else
@@ -396,10 +352,10 @@ jobs:
 
           shopt -s nullglob
           for platform in windows-x86_64 macos-aarch64 macos-x86_64; do
-            files=(release-assets/ozon-toolbox-"${VERSION}"-"${platform}"*)
+            files=(release-assets/ozon-toolbox-gpui-"${VERSION}"-"${platform}"*)
             for file in "${files[@]}"; do
               filename="$(basename "$file")"
-              dest="s3://${S3_BUCKET}/assets/releases/${platform}/${VERSION}/${filename}"
+              dest="s3://${S3_BUCKET}/assets/releases/gpui-${platform}/${VERSION}/${filename}"
               echo "Uploading ${filename} -> ${dest}"
               aws --endpoint-url "$S3_ENDPOINT" s3 cp "$file" "$dest" --no-progress
             done
