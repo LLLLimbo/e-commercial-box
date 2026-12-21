@@ -59,6 +59,8 @@
 | macOS Apple Silicon | 应用归档、DMG、PKG | `gpui-macos-aarch64` | `.pkg` |
 | macOS Intel | 应用归档、DMG、PKG | `gpui-macos-x86_64` | `.pkg` |
 
+Windows 个人安装版通过 NSIS 更新。为所有用户安装的 MSI 版会检查版本，升级时需使用新版 MSI 安装包。两种方式请选择其一。
+
 启用原生渠道前，服务端需应用[渠道迁移](../server/backend/migrations/000002_gpui_release_channels.up.sql)。自动检查在启动时和每 4 小时进行，设置页可手动检查。HTTP 426 或强制更新会暂停云端请求。本机内容保留。下载的安装器必须通过版本、平台和 Minisign 签名校验才能启动。
 
 预览产物不向正式用户推送。正式切换需要平台证书、Apple 公证、更新签名与旧版实机覆盖升级及数据回退验收。详见[版本与发布](versioning-and-release.md)。

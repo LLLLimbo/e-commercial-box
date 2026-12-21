@@ -16,6 +16,7 @@
                         Name="熊掌柜Ozon工具箱 (GPUI)" WorkingDirectory="INSTALLDIR"
                         Icon="ToolboxIcon.exe" IconIndex="0" />
             </File>
+            <File Id="ManagedInstall" Source="managed-msi.txt" />
           </Component>
         </Directory>
       </Directory>

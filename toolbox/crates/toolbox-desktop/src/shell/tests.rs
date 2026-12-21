@@ -348,3 +348,28 @@ fn dismissing_an_alert_returns_arrow_keys_to_the_canvas(cx: &mut TestAppContext)
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn managed_installation_preserves_the_local_workspace_without_offering_a_second_installer(
+    cx: &mut TestAppContext,
+) {
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| {
+            s.new_draft(w, cx);
+            s.panels.release=Some(serde_json::from_value(serde_json::json!({
+                "version":"2.0.0","isForce":true,"signature":"test","url":"https://example.invalid/test.exe"
+            })).unwrap());
+            s.panels.required = true;
+            s.panels.managed_msi = true;
+            s.modal = Some(super::Dialog::Update);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("install").is_none());
+        w.click("postpone", cx);
+        assert!(desktop.read(cx).modal.is_none());
+        assert!(desktop.read(cx).panels.required);
+        assert!(desktop.read(cx).book.draft().is_some());
+    })
+    .unwrap();
+}

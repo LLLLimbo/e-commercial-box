@@ -3,6 +3,11 @@ use super::*;
 impl Desk {
     pub(in crate::shell) fn check_update(&mut self, manual: bool) {
         let Some(api) = self.api.clone() else { return };
+        #[cfg(windows)]
+        {
+            self.panels.managed_msi =
+                std::env::current_exe().is_ok_and(|exe| exe.with_file_name("managed-msi.txt").is_file());
+        }
         if api.blocked() {
             self.panels.required = true;
             self.modal = Some(Dialog::Update);
@@ -36,6 +41,11 @@ impl Desk {
         }
     }
     pub(in crate::shell) fn download_update(&mut self, cx: &mut Context<Self>) {
+        if self.panels.managed_msi && self.panels.release.is_some() {
+            self.feedback("请使用新版 MSI 安装包升级。", true);
+            cx.notify();
+            return;
+        }
         let Some(release) = self.panels.release.clone() else {
             self.check_update(true);
             cx.notify();

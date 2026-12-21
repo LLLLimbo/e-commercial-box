@@ -62,6 +62,7 @@ function restoreWixlStrings(run, msi) {
 function windowsBundle({ run, binary, template, files }) {
   copyFileSync(binary, 'toolbox-desktop.exe');
   copyFileSync(join(icons, 'icon.ico'), 'icon.ico');
+  copyFileSync(join(packaging, 'windows', 'managed-msi.txt'), 'managed-msi.txt');
   template('windows/setup.nsi', 'setup.nsi');
   template('windows/toolbox.wxs', 'toolbox.wxs');
   const sign = file => {

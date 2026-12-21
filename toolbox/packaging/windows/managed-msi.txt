@@ -1,0 +1,2 @@
+熊掌柜 Ozon 工具箱
+本机使用适用于所有用户的 Windows Installer 安装包。升级时请使用新版 MSI 安装包。

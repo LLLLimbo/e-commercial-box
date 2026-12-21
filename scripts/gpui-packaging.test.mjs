@@ -43,6 +43,8 @@ test('Windows setup, MSI and macOS application keep their upgrade identities', (
   assert.match(setup, /toolbox-desktop\.exe/);
   assert.doesNotMatch(setup, /RMDir\s+\/r|webview|toolbox\.db/i);
   assert.match(msi, /MajorUpgrade/);
+  assert.match(msi, /Source="managed-msi.txt"/);
+  assert.doesNotMatch(setup, /File "managed-msi.txt"/);
   assert.match(msi, /UpgradeCode="[0-9A-F-]{36}"/i);
   assert.match(plist, /<string>com\.xiongzhanggui\.ozontoolbox<\/string>/);
   assert.match(plist, /<string>toolbox-desktop<\/string>/);
@@ -57,6 +59,7 @@ test('native bundle workflow only builds isolated verification artifacts', () =>
   for (const target of ['x86_64-pc-windows-msvc', 'x86_64-apple-darwin', 'aarch64-apple-darwin']) {
     assert(ci.includes(target));
   }
+  assert.match(ci, /Test, lint and compile desktop\s+shell: bash/);
   assert.match(ci, /cargo test --workspace --locked/);
   assert.match(ci, /cargo build --release --locked/);
   assert.match(ci, /upload-artifact/);
@@ -81,4 +84,20 @@ test('verification requires the exact payloads and hashes for the requested plat
   assert.doesNotThrow(() => verifyManifest(dest, platform, version));
   writeFileSync(join(dest, files[1]), 'changed');
   assert.throws(() => verifyManifest(dest, platform, version));
+});
+
+test('a failed app check still detaches the mounted DMG', async t => {
+  const { withMountedImage } = await import('./verify-gpui-bundle.mjs');
+  const temp = mkdtempSync(join(tmpdir(), 'gpui-mount-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const calls = [];
+  assert.throws(() => withMountedImage('sample.dmg', temp, () => {
+    throw new Error('invalid bundle');
+  }, (...args) => calls.push(args)), /invalid bundle/);
+  const [[tool, operation, ...args], detach] = calls;
+  assert.equal(tool, 'hdiutil');
+  assert.equal(operation, 'attach');
+  assert(args.includes('-readonly'));
+  assert(args.includes('-nobrowse'));
+  assert.deepEqual(detach, ['hdiutil', 'detach', args[args.indexOf('-mountpoint') + 1]]);
 });

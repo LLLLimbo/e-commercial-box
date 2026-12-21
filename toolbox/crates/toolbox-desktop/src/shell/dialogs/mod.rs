@@ -179,6 +179,18 @@ impl Desk {
         if self.panels.required {
             view = view.child(c.hint("更新前已暂停云端请求，本机草稿和缓存会保留。"));
         }
+        let close = self.button(
+            "postpone",
+            if self.panels.required { "查看本机内容" } else { "稍后再说" },
+            Tone::Secondary,
+            cx,
+            |s, _, cx| s.dismiss(cx),
+        );
+        if self.panels.managed_msi && self.panels.release.is_some() {
+            return view
+                .child(c.hint("此版本为所有用户安装。请使用新版 MSI 安装包升级，或联系系统管理员。"))
+                .child(row().justify_end().child(close));
+        }
         let busy = self.busy.contains("installer");
         let label = if busy {
             "正在下载并验证…"
@@ -187,25 +199,13 @@ impl Desk {
         } else {
             "重新检查"
         };
-        view.child(
-            row()
-                .justify_end()
-                .gap(px(8.))
-                .child(self.button(
-                    "postpone",
-                    if self.panels.required { "查看本机内容" } else { "稍后再说" },
-                    Tone::Secondary,
-                    cx,
-                    |s, _, cx| s.dismiss(cx),
-                ))
-                .child(self.button(
-                    "install",
-                    label,
-                    if busy { Tone::Off } else { Tone::Primary },
-                    cx,
-                    |s, _, cx| s.download_update(cx),
-                )),
-        )
+        view.child(row().justify_end().gap(px(8.)).child(close).child(self.button(
+            "install",
+            label,
+            if busy { Tone::Off } else { Tone::Primary },
+            cx,
+            |s, _, cx| s.download_update(cx),
+        )))
     }
 
     fn confirm_actions(&self, dialog: Dialog, label: &'static str, cx: &Context<Self>) -> Div {

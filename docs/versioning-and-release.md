@@ -9,7 +9,7 @@
 
 [GPUI Desktop](../.github/workflows/gpui.yml) 由 `feature/gpui-*` 分支推送、关联路径的拉取请求或手动操作触发。三个目标使用同一 `VERSION`，预览打包接受 `X.Y.Z`。每个目标归档完整安装文件和 `<platform>-SHA256SUMS`。此工作流仅有仓库内容读取权限，不创建 GitHub Release，不登记线上更新。下文的标签发布流程继续对应已有 Tauri 分发渠道。
 
-服务端应用 [000002](../server/backend/migrations/000002_gpui_release_channels.up.sql) 后支持 `gpui-windows-x86_64`、`gpui-macos-aarch64` 和 `gpui-macos-x86_64`。原生客户端通过 `/api/v1/app/update/gpui-<platform>/<version>` 查询。管理后台的对象键前缀为 `assets/releases/gpui-<platform>/<version>/`。原生 Windows 更新上传 NSIS 安装器，macOS 更新上传对应架构的 PKG。MSI、DMG 和应用归档独立分发。已有原生发布记录时数据库拒绝直接回退到旧平台约束。
+服务端应用 [000002](../server/backend/migrations/000002_gpui_release_channels.up.sql) 后支持 `gpui-windows-x86_64`、`gpui-macos-aarch64` 和 `gpui-macos-x86_64`。原生客户端通过 `/api/v1/app/update/gpui-<platform>/<version>` 查询。管理后台的对象键前缀为 `assets/releases/gpui-<platform>/<version>/`。原生 Windows 更新上传 NSIS 安装器，macOS 更新上传对应架构的 PKG。MSI、DMG 和应用归档独立分发。MSI 安装目录内的 `managed-msi.txt` 标识全机安装，更新对话框仅提示使用新版 MSI。已有原生发布记录时数据库拒绝直接回退到旧平台约束。
 
 ### 正式签名条件
 

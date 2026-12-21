@@ -55,4 +55,4 @@ TOOLBOX_TEST_NATIVE=1 go test -p 1 -race -count=1 ./internal/http/clientapi -run
 
 ## 安装包
 
-[构建脚本](../scripts/package-gpui.mjs)读取根版本号。Windows 使用 NSIS 和 WiX 3，macOS 使用系统工具生成应用归档、DMG 和 PKG。每个平台附带独立 SHA-256 清单。[包验证](../scripts/verify-gpui-bundle.mjs)仅在临时 GitHub 托管运行器执行安装测试。正式推送条件见[版本与发布](../docs/versioning-and-release.md)。
+[构建脚本](../scripts/package-gpui.mjs)读取根版本号。Windows 使用 NSIS 和 WiX 3，macOS 使用系统工具生成应用归档、DMG 和 PKG。每个平台附带独立 SHA-256 清单。[包验证](../scripts/verify-gpui-bundle.mjs)仅在临时 GitHub 托管运行器执行安装测试。Windows 验证 NSIS 安装、重复安装、卸载及 MSI 安装、修复、卸载。macOS 验证 PKG 安装、重复安装、只读挂载 DMG，并核对应用签名、架构与各包中的程序文件。正式推送条件见[版本与发布](../docs/versioning-and-release.md)。

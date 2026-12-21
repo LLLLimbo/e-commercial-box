@@ -47,10 +47,12 @@ jobs:
         with:
           node-version: "22"
       - name: Verify packaging contract
+        shell: bash
         run: |
           node scripts/version.mjs check
           node --test scripts/gpui-packaging.test.mjs
       - name: Select pinned Rust and native target
+        shell: bash
         working-directory: toolbox
         run: |
           rustup show active-toolchain
@@ -70,6 +72,7 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $nsis
           Add-Content -LiteralPath $env:GITHUB_PATH -Value (Join-Path $wix.FullName 'bin')
       - name: Test, lint and compile desktop
+        shell: bash
         working-directory: toolbox
         run: |
           cargo fmt --all -- --check

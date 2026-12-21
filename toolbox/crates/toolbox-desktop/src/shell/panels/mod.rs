@@ -18,6 +18,7 @@ pub(super) struct Panels {
     pub cache: Option<CacheStats>,
     pub release: Option<Release>,
     pub required: bool,
+    pub managed_msi: bool,
     pub update_note: String,
     pub last_export: Option<PathBuf>,
 }

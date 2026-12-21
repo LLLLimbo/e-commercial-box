@@ -28,32 +28,59 @@ function windows([setup, msi], temp, binary) {
   for (let i = 0; i < 2; i++) {
     run(setup, '/S', '/D=' + nsisDir);
     assert.equal(sha256(installed), expected, 'NSIS install and in-place reinstall');
+    assert(!existsSync(join(nsisDir, 'managed-msi.txt')), 'NSIS cannot claim MSI ownership');
   }
   run(join(nsisDir, 'uninstall.exe'), '/S', '_?=' + nsisDir);
   assert(!existsSync(installed), 'NSIS uninstall did not remove the app');
 
   const msiDir = join(temp, 'msi');
   const product = join(msiDir, 'toolbox-desktop.exe');
+  const marker = join(msiDir, 'managed-msi.txt');
   const msiexec = (...args) => run('msiexec.exe', ...args, '/qn', '/norestart');
   msiexec('/i', msi, 'INSTALLDIR=' + msiDir);
   try {
     assert.equal(sha256(product), expected, 'MSI installation');
+    assert(existsSync(marker), 'MSI must identify the machine-wide install');
     msiexec('/fa', msi);
     assert.equal(sha256(product), expected, 'MSI repair');
   } finally {
     msiexec('/x', msi);
   }
-  assert(!existsSync(product), 'MSI uninstall did not remove the app');
+  assert(!existsSync(product) && !existsSync(marker), 'MSI uninstall did not remove the app');
+}
+
+export function withMountedImage(image, temp, inspect, execute = run) {
+  const mount = mkdtempSync(join(temp, 'mount-'));
+  execute('hdiutil', 'attach', '-readonly', '-nobrowse', '-mountpoint', mount, image);
+  try {
+    inspect(mount);
+  } finally {
+    execute('hdiutil', 'detach', mount);
+  }
 }
 
 function mac([archive, image, pkg], temp, platform) {
   const bundle = '熊掌柜Ozon工具箱.app';
   const executable = app => join(app, 'Contents', 'MacOS', 'toolbox-desktop');
+  const installed = join('/Applications', bundle);
+  assert(!existsSync(installed), 'Expected a clean hosted macOS runner');
+  // Install before unpacking other copies so Installer can only find the intended app.
+  for (let i = 0; i < 2; i++) {
+    run('sudo', '-n', '/usr/sbin/installer', '-pkg', pkg, '-target', '/');
+    run('codesign', '--verify', '--strict', installed);
+  }
+  const expected = sha256(executable(installed));
   const app = join(temp, bundle);
   run('tar', '-xzf', archive, '-C', temp);
   run('codesign', '--verify', '--strict', app);
   run('lipo', executable(app), '-verify_arch', platform === 'macos-aarch64' ? 'arm64' : 'x86_64');
+  assert.equal(sha256(executable(app)), expected, 'App archive and installed app differ');
   run('hdiutil', 'verify', image);
+  withMountedImage(image, temp, mount => {
+    const mounted = join(mount, bundle);
+    run('codesign', '--verify', '--strict', mounted);
+    assert.equal(sha256(executable(mounted)), expected, 'DMG and installed app differ');
+  });
   const dir = join(temp, 'pkg');
   run('pkgutil', '--expand-full', pkg, dir);
   const apps = readdirSync(dir, { recursive: true }).filter(path => path.endsWith('/' + bundle));
