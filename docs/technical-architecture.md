@@ -1,5 +1,15 @@
 # 熊掌柜Ozon工具箱 — 系统架构、数据库与 API 契约设计文档
 
+## 原生 GPUI 客户端
+
+[toolbox-desktop](../toolbox/crates/toolbox-desktop/src/main.rs) 管理 GPUI 窗口、账号会话、商品工作区和图片队列。[toolbox-core](../toolbox/crates/toolbox-core/src/lib.rs) 封装存储、网络、任务、导出和升级校验。两者以 Rust 类型传递数据。旧端通过 [src-tauri](../toolbox/src-tauri/src/lib.rs) 复用本地模块。
+
+- [SQLite 版本 2](../toolbox/crates/toolbox-core/src/local/mod.rs) 增加 `native_documents`，主键为 `(user_id, kind, id)`。首次打开已有旧库时创建一致性备份。原有缓存路径和凭据服务名见[数据与恢复](gpui-desktop.md#数据与恢复)。
+- `GET /api/v1/runs/active` 按账号列出活动任务。`GET /api/v1/runs/lookup` 接收原请求的 `Idempotency-Key` 并返回匹配任务或空项。两个查询排除已删除项目。状态和可编辑文案以任务详情与事件快照为准。
+- `X-Client-Channel: gpui` 配合既有平台和版本请求头选择原生版本策略。原生安装包使用[独立更新渠道](gpui-desktop.md#分发)。
+
+## v1.0 架构基线
+
 > **文档状态**：已定稿（v1.0 基线）  
 > **技术栈依据**：`AGENTS.md`（Rust + Tauri v2.2.0 + SQLite 客户端；Go 1.27.3 + Gin v1.12.0 + PostgreSQL 17 服务端；React Ant Design Pro 6.0.3 管理后台；Aliyun OSS / RustFS S3 兼容存储）  
 > **前置基线**：[product-design.md](./product-design.md)、[ui-ux-design.md](./ui-ux-design.md)
@@ -53,7 +63,12 @@ e-commercial-box/
 │           ├── pages/                  # 仪表盘、用户账务、套餐与发卡、路由监控、提示词管理、运营配置
 │           └── services/
 └── toolbox/                            # 桌面客户端（Windows & macOS）
-    ├── package.json
+    ├── Cargo.toml                      # 原生客户端工作区
+    ├── crates/
+    │   ├── toolbox-desktop/            # 原生窗口、画布、操作面板
+    │   └── toolbox-core/               # 业务与共享本地模块
+    ├── packaging/                      # Windows 和 macOS 安装包模板
+    ├── package.json                    # 旧版客户端
     ├── src/                            # React + TypeScript + Vite 前端
     │   ├── shell/                      # 认证窗口、Tool Rail、侧边栏、额度中心、公告、更新、售后群、设置
     │   ├── tools/
@@ -64,10 +79,7 @@ e-commercial-box/
         ├── Cargo.toml
         ├── tauri.conf.json
         └── src/
-            ├── auth_store.rs           # OS Keyring 凭证存储（Win Credential / macOS Keychain）
-            ├── db.rs                   # SQLite 初始化、迁移与 user_id 隔离读写
-            ├── cache_manager.rs        # 预缓存下载、本地优先协议加载、目录迁移、安全清理
-            ├── exporter.rs             # 本地文件夹与 ZIP 导出（00-商品卡图片 / 01-富文本详情图）
+            ├── lib.rs                  # 对外保留 toolbox-core 的凭据、数据库、缓存与导出接口
             ├── updater.rs              # Tauri v2 Ed25519 更新检测与安装桥接
             └── commands.rs             # #[tauri::command] IPC 命令注册
 ```

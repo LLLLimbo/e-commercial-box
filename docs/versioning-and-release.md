@@ -1,9 +1,29 @@
 # 熊掌柜Ozon工具箱 — 版本管理与发版规范
 
-> **适用范围**：`e-commercial-box` Monorepo 全仓（Go 服务端、React 管理后台、Rust/Tauri 桌面客户端）  
+> 适用于 Go 服务端、React 管理后台、原生 GPUI 桌面客户端和旧版 Tauri 客户端。
 > **版本基准**：SemVer 2.0.0（Monorepo 统一锁步版本 / Lockstep Versioning）
 
 ---
+
+## 原生 GPUI 预览与更新
+
+[GPUI Desktop](../.github/workflows/gpui.yml) 由 `feature/gpui-*` 分支推送、关联路径的拉取请求或手动操作触发。三个目标使用同一 `VERSION`，预览打包接受 `X.Y.Z`。每个目标归档完整安装文件和 `<platform>-SHA256SUMS`。此工作流仅有仓库内容读取权限，不创建 GitHub Release，不登记线上更新。下文的标签发布流程继续对应已有 Tauri 分发渠道。
+
+服务端应用 [000002](../server/backend/migrations/000002_gpui_release_channels.up.sql) 后支持 `gpui-windows-x86_64`、`gpui-macos-aarch64` 和 `gpui-macos-x86_64`。原生客户端通过 `/api/v1/app/update/gpui-<platform>/<version>` 查询。管理后台的对象键前缀为 `assets/releases/gpui-<platform>/<version>/`。原生 Windows 更新上传 NSIS 安装器，macOS 更新上传对应架构的 PKG。MSI、DMG 和应用归档独立分发。已有原生发布记录时数据库拒绝直接回退到旧平台约束。
+
+### 正式签名条件
+
+| 配置项 | 用途 |
+| --- | --- |
+| `TOOLBOX_UPDATE_PUBLIC_KEY` | 编译客户端时注入，值为完整 Minisign 公钥文件的 Base64。预览工作流读取同名仓库变量。未配置时客户端拒绝安装在线更新 |
+| `TOOLBOX_MINISIGN_KEY_FILE` | 签名环境中受保护的 Minisign 私钥文件路径。打包脚本为更新安装器写入 `.sig`，内容为完整签名文件的 Base64 |
+| `TOOLBOX_WINDOWS_CERT_SHA1` | Windows 证书存储区中的代码签名证书指纹，使用 `signtool` 签名并检查应用与安装器 |
+| `TOOLBOX_APPLE_APP_IDENTITY`、`TOOLBOX_APPLE_INSTALLER_IDENTITY` | Developer ID Application 与 Developer ID Installer 身份 |
+| `TOOLBOX_NOTARY_PROFILE` | `notarytool` 使用的钥匙串配置，供应用、DMG 和 PKG 公证及装订 |
+
+Minisign 可信注释为 `toolbox-desktop <platform> <version>`，平台值为不含 `gpui-` 前缀的架构名。先完成平台签名和公证，再对最终安装器签名。版本、平台、文件内容或签名不匹配时保留现有应用。
+
+预览 CI 不提供正式签名私钥。正式分发须核验旧版安装目录、登录凭据、缓存、升级与回退。独立渠道通过验收前不得将原生安装器登记到旧端更新地址或提高旧端最低版本。
 
 ## 1. 为什么采用 Monorepo 统一锁步版本
 
@@ -62,13 +82,15 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
 
 ## 4. 单一真源（Single Source of Truth）与同步机制
 
-仓库根目录 [`VERSION`](../VERSION) 为全仓唯一版本真源。以下 4 个清单文件必须始终与 `VERSION` 保持完全一致：
+仓库根目录 [`VERSION`](../VERSION) 是全仓唯一版本源。以下文件中的项目版本须保持一致。
 
 1. [`VERSION`](../VERSION)
 2. [`toolbox/package.json`](../toolbox/package.json)
 3. [`toolbox/src-tauri/Cargo.toml`](../toolbox/src-tauri/Cargo.toml)（仅 `[package]` 下的 `version`）
 4. [`toolbox/src-tauri/tauri.conf.json`](../toolbox/src-tauri/tauri.conf.json)
 5. [`server/admin/package.json`](../server/admin/package.json)
+6. [`toolbox/Cargo.toml`](../toolbox/Cargo.toml) 的 `workspace.package.version`
+7. [`toolbox/Cargo.lock`](../toolbox/Cargo.lock) 内的 `toolbox-core` 和 `toolbox-desktop`
 
 ### 4.1 自动化脚本 [`scripts/version.mjs`](../scripts/version.mjs) 与 [`scripts/auto-version.mjs`](../scripts/auto-version.mjs)
 
@@ -132,7 +154,7 @@ vX.Y.Z-alpha.1  ──▶  vX.Y.Z-beta.1  ──▶  vX.Y.Z-rc.1  ──▶  vX.
    ```bash
    node scripts/version.mjs set 1.1.0-rc.1
    node scripts/version.mjs check
-   git add VERSION toolbox/package.json toolbox/src-tauri/Cargo.toml toolbox/src-tauri/tauri.conf.json server/admin/package.json
+   git add VERSION toolbox/Cargo.toml toolbox/Cargo.lock toolbox/package.json toolbox/src-tauri/Cargo.toml toolbox/src-tauri/tauri.conf.json server/admin/package.json
    git commit -m "chore(release): bump version to v1.1.0-rc.1"
    git push origin main
    ```

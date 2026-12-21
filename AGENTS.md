@@ -29,7 +29,8 @@ Windows & MacOS
 ## Client Architect
 
 - Language: Rust
-- Framework: Tauri v2.2.0
+- Native desktop: GPUI 0.3.0 + GPUI Kit 1.1.0 (`toolbox/crates/toolbox-desktop`)
+- Shared Rust core: `toolbox/crates/toolbox-core`. The legacy Tauri client remains isolated for existing releases.
 - Database: sqlite
 - Production API Domain: `https://ecommercialbox.xzg.info`
 
@@ -42,6 +43,8 @@ Windows & MacOS
 - Object Storage: Self-hosted RustFS (`https://oss.xzg.info`, S3-compatible, Path-Style), Aliyun OSS also supported.
 
 ## UI Style
+
+- Native workspace, controls, data paths and distribution targets are documented in `docs/gpui-desktop.md`. Use the native window for GPUI visual acceptance and the browser for web pages.
 
 - Client Desktop (`熊掌柜Ozon工具箱`): Google Gemini-inspired modern AI desktop studio — tonal surface elevation (`#F0F4F9` / `#FFFFFF` light default, `#131314` / `#1E1F20` dark mode), soft rounded containers (`16px`/`12px`) and pill CTAs (`9999px`), subtle Gemini blue-violet-coral AI sparkle accents & iridescent shimmer skeletons during image generation, smooth `cubic-bezier(0.2, 0, 0, 1)` transitions (`prefers-reduced-motion` supported). Full spec in `docs/ui-ux-design.md`.
 - Admin Console: Standard React Ant Design Pro 6.0.3 (`ProLayout` + `ProTable`).

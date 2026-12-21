@@ -1,5 +1,7 @@
 # 熊掌柜Ozon工具箱 — 产品设计文档（PRD）
 
+原生 GPUI 客户端的交互与分发目标见[桌面工作区](gpui-desktop.md)。下文的 Tauri 技术栈对应 v1.0 桌面基线。
+
 > **文档状态**：已定稿（v1.0 基线）  
 > **适用范围**：桌面客户端（Windows & macOS 双端同步首发，Rust + Tauri v2.2.0 + SQLite）、业务服务端（Go 1.27.3 + Gin v1.12.0 + PostgreSQL 17）、管理后台（React Ant Design Pro 6.0.3）  
 > **参考基准**：业务核心逻辑对齐 `MxPage` Ozon 一键详情页（Rule V13）
