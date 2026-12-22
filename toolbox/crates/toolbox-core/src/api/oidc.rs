@@ -1,4 +1,4 @@
-use super::{Api, ApiError, Result};
+use super::{ApiError, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::RngCore;
 use reqwest::Url;
@@ -54,7 +54,8 @@ impl AuthConfig {
         if self.provider != "logto" || self.client_id.trim().is_empty() || self.redirect_ports.is_empty() {
             return Err(ApiError::InvalidData);
         }
-        for raw in [&self.issuer, &self.authorization_endpoint, &self.token_endpoint, &self.revocation_endpoint]
+        for raw in
+            [&self.issuer, &self.authorization_endpoint, &self.token_endpoint, &self.revocation_endpoint]
         {
             validate_endpoint(raw)?;
         }
@@ -103,16 +104,12 @@ pub fn build_challenge(cfg: &AuthConfig, redirect_uri: &str, screen: FirstScreen
         ("code_challenge", code_challenge.as_str()),
         ("code_challenge_method", "S256"),
         ("first_screen", screen.as_str()),
+        ("prompt", "consent"),
     ];
     if !cfg.uses_id_token() {
         params.push(("resource", cfg.resource.trim()));
     }
-    let url = Url::parse_with_params(&cfg.authorization_endpoint, &params).map_err(|_| ApiError::InvalidData)?;
-    Ok(OidcChallenge {
-        auth_url: url.into(),
-        redirect_uri: redirect_uri.into(),
-        state,
-        verifier,
-        nonce,
-    })
+    let url =
+        Url::parse_with_params(&cfg.authorization_endpoint, &params).map_err(|_| ApiError::InvalidData)?;
+    Ok(OidcChallenge { auth_url: url.into(), redirect_uri: redirect_uri.into(), state, verifier, nonce })
 }

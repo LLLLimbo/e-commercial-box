@@ -24,11 +24,7 @@ pub struct SsoFlow {
 impl Api {
     pub async fn auth_config(&self) -> Result<AuthConfig> {
         self.check()?;
-        let res = self
-            .request(Method::GET, "/auth/config")
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await?;
+        let res = self.request(Method::GET, "/auth/config").timeout(Duration::from_secs(10)).send().await?;
         let cfg: AuthConfig = self.decode(res).await?;
         cfg.validate()?;
         *self.oidc_config.lock().await = Some(cfg.clone());
@@ -48,19 +44,17 @@ impl Api {
         let (listener, redirect_uri) = oidc_loopback::bind_loopback(&cfg.redirect_ports).await?;
         let challenge = oidc::build_challenge(&cfg, &redirect_uri, screen)?;
         let cancel = self.stopped.child_token();
-        let prev = std::mem::replace(&mut *self.sso_cancel.lock().await, cancel.clone());
-        prev.cancel();
+        if let Ok(mut guard) = self.sso_cancel.lock() {
+            let prev = std::mem::replace(&mut *guard, cancel.clone());
+            prev.cancel();
+        }
         Ok(SsoFlow { auth_url: challenge.auth_url.clone(), cfg, challenge, listener, cancel })
     }
 
     pub async fn complete_sso(&self, flow: SsoFlow) -> Result<Profile> {
-        let code = oidc_loopback::wait_for_callback(
-            flow.listener,
-            &flow.challenge.state,
-            flow.cancel,
-            SSO_TIMEOUT,
-        )
-        .await?;
+        let code =
+            oidc_loopback::wait_for_callback(flow.listener, &flow.challenge.state, flow.cancel, SSO_TIMEOUT)
+                .await?;
         let tokens = oidc_token::exchange_code(
             &self.client,
             &flow.cfg,
@@ -77,8 +71,10 @@ impl Api {
         Ok(profile)
     }
 
-    pub async fn cancel_sso(&self) {
-        self.sso_cancel.lock().await.cancel();
+    pub fn cancel_sso(&self) {
+        if let Ok(guard) = self.sso_cancel.lock() {
+            guard.cancel();
+        }
     }
 
     pub(super) async fn fetch_me(&self, bearer: &str) -> Result<Profile> {
@@ -126,7 +122,7 @@ impl Api {
     }
 
     pub async fn logout(&self) -> Result<()> {
-        self.cancel_sso().await;
+        self.cancel_sso();
         self.stop();
         let mut slot = self.tokens.lock().await;
         let saved = slot.clone();

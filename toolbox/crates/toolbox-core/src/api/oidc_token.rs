@@ -40,7 +40,9 @@ pub async fn exchange_code(
         pairs.push(("resource", cfg.resource.trim()));
     }
     let resp = post_token(client, &cfg.token_endpoint, &pairs, false).await?;
-    if !expected_nonce.is_empty() && !resp.id_token.is_empty() && !nonce_matches(&resp.id_token, expected_nonce)
+    if !expected_nonce.is_empty()
+        && !resp.id_token.is_empty()
+        && !nonce_matches(&resp.id_token, expected_nonce)
     {
         return Err(ApiError::InvalidData);
     }

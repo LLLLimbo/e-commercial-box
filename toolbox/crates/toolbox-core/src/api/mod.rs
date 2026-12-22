@@ -59,7 +59,7 @@ pub struct Api {
     auth: Arc<AuthStore>,
     tokens: Mutex<Option<AuthTokensPayload>>,
     oidc_config: Mutex<Option<AuthConfig>>,
-    sso_cancel: Mutex<CancellationToken>,
+    sso_cancel: std::sync::Mutex<CancellationToken>,
     blocked: AtomicBool,
     stopped: CancellationToken,
 }
@@ -83,7 +83,7 @@ impl Api {
             auth,
             tokens: Mutex::default(),
             oidc_config: Mutex::default(),
-            sso_cancel: Mutex::new(CancellationToken::new()),
+            sso_cancel: std::sync::Mutex::new(CancellationToken::new()),
             blocked: AtomicBool::new(false),
             stopped: CancellationToken::new(),
         })

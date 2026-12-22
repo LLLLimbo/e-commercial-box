@@ -19,8 +19,8 @@ impl Desk {
     }
 
     pub(super) fn cancel_sso(&mut self, cx: &mut Context<Self>) {
-        if let Some(api) = self.api.clone() {
-            self.rt.spawn(async move { api.cancel_sso().await });
+        if let Some(api) = &self.api {
+            api.cancel_sso();
         }
         self.sso_url = None;
         self.busy.remove("sso");

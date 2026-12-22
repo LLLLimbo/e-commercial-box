@@ -74,6 +74,7 @@ async fn login(server: &MockServer, api: &Api) -> String {
     drop(cfg_mock);
     assert!(flow.auth_url.contains("code_challenge_method=S256"));
     assert!(flow.auth_url.contains("first_screen=sign_in"));
+    assert!(flow.auth_url.contains("prompt=consent"));
     assert!(!flow.auth_url.contains("resource="));
     let state = url_param(&flow.auth_url, "state");
     let nonce = url_param(&flow.auth_url, "nonce");
@@ -127,7 +128,8 @@ async fn sso_port_fallback_csrf_rejection_and_access_token_mode() {
     assert!(bad_flow.auth_url.contains("resource=https"));
     let redirect = url_param(&bad_flow.auth_url, "redirect_uri");
     assert!(redirect.ends_with(&format!(":{fallback_port}/callback")));
-    let (res, err) = tokio::join!(reqwest::get(format!("{redirect}?code=c&state=wrong")), api.complete_sso(bad_flow));
+    let (res, err) =
+        tokio::join!(reqwest::get(format!("{redirect}?code=c&state=wrong")), api.complete_sso(bad_flow));
     assert_eq!(res.unwrap().status(), 400);
     assert!(matches!(err, Err(ApiError::Input(_))));
 
@@ -154,7 +156,8 @@ async fn sso_port_fallback_csrf_rejection_and_access_token_mode() {
         .expect(1)
         .mount(&server)
         .await;
-    let (cb, user) = tokio::join!(reqwest::get(format!("{redirect}?code=ok&state={state}")), api.complete_sso(flow));
+    let (cb, user) =
+        tokio::join!(reqwest::get(format!("{redirect}?code=ok&state={state}")), api.complete_sso(flow));
     assert_eq!(cb.unwrap().status(), 200);
     assert!(user.unwrap().has_password);
 }
@@ -180,7 +183,8 @@ async fn nonce_mismatch_is_rejected() {
         })))
         .mount(&server)
         .await;
-    let (_, res) = tokio::join!(reqwest::get(format!("{redirect}?code=ok&state={state}")), api.complete_sso(flow));
+    let (_, res) =
+        tokio::join!(reqwest::get(format!("{redirect}?code=ok&state={state}")), api.complete_sso(flow));
     assert!(matches!(res, Err(ApiError::InvalidData)));
 }
 
@@ -213,7 +217,9 @@ async fn concurrent_401_replays_once_with_original_intent_and_rotates_rt() {
         .and(path("/oidc/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=refresh-old"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id_token":new,"refresh_token":"refresh-new"})))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"id_token":new,"refresh_token":"refresh-new"})),
+        )
         .expect(1)
         .mount(&server)
         .await;
@@ -258,7 +264,10 @@ async fn offline_restart_preserves_rotated_rt_and_upgrade_blocks_requests() {
     Mock::given(method("POST"))
         .and(path("/oidc/token"))
         .and(body_string_contains("refresh_token=refresh-old"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id_token":rotated,"refresh_token":"refresh-rotated"})))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"id_token":rotated,"refresh_token":"refresh-rotated"})),
+        )
         .expect(1)
         .mount(&server)
         .await;
@@ -279,7 +288,10 @@ async fn offline_restart_preserves_rotated_rt_and_upgrade_blocks_requests() {
     Mock::given(method("POST"))
         .and(path("/oidc/token"))
         .and(body_string_contains("refresh_token=refresh-rotated"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id_token":rotated,"refresh_token":"refresh-final"})))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"id_token":rotated,"refresh_token":"refresh-final"})),
+        )
         .expect(1)
         .mount(&server)
         .await;
