@@ -75,7 +75,8 @@ impl Api {
         if slot.as_ref().and_then(|t| t.access_token.as_deref()) == Some(observed) {
             self.refresh(&mut slot).await?;
         }
-        slot.as_ref().and_then(|t| t.access_token.clone()).ok_or(ApiError::Expired)
+        let saved = slot.as_ref().ok_or(ApiError::Expired)?;
+        saved.access_token.clone().ok_or(ApiError::Network)
     }
 
     async fn refresh(&self, slot: &mut Option<AuthTokensPayload>) -> Result<Profile> {

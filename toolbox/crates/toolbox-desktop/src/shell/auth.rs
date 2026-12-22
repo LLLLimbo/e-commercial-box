@@ -4,13 +4,19 @@ use super::*;
 impl Desk {
     pub(super) fn begin_sso(&mut self, screen: api::FirstScreen, cx: &mut Context<Self>) {
         let Some(api) = self.api.clone() else { return };
+        self.sso_gen += 1;
+        let gen = self.sso_gen;
         let tx = self.tx.clone();
         let epoch = self.epoch;
         self.notice.clear();
-        self.start("sso", async move {
+        self.start(format!("sso:{gen}"), async move {
             let flow = api.prepare_sso(screen).await?;
             let _ = tx
-                .send(Event { epoch, tag: String::new(), result: Ok(Msg::SsoOpened(flow.auth_url.clone())) })
+                .send(Event {
+                    epoch,
+                    tag: String::new(),
+                    result: Ok(Msg::SsoOpened(gen, flow.auth_url.clone())),
+                })
                 .await;
             let profile = api.complete_sso(flow).await?;
             Ok(Msg::Session(api::Resume::Online(profile)))
@@ -19,18 +25,21 @@ impl Desk {
     }
 
     pub(super) fn cancel_sso(&mut self, cx: &mut Context<Self>) {
+        self.sso_gen += 1;
         if let Some(api) = &self.api {
             api.cancel_sso();
         }
         self.sso_url = None;
-        self.busy.remove("sso");
+        self.busy.retain(|k| !k.starts_with("sso:"));
         self.notice.clear();
         cx.notify();
     }
 
     pub(super) fn auth_view(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
-        let busy = ["sso", "restore", "load"].iter().any(|id| self.busy.contains(*id));
+        let busy = self.busy.contains("restore")
+            || self.busy.contains("load")
+            || self.busy.iter().any(|k| k.starts_with("sso:"));
         let card = if let Some(url) = self.sso_url.clone() {
             self.sso_waiting_card(url, cx)
         } else {

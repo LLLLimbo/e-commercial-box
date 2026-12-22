@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,13 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+type mockAuthCode struct {
+	nonce       string
+	challenge   string
+	redirectURI string
+	clientID    string
+}
+
 type mockLogtoServer struct {
 	server *httptest.Server
 	key    *ecdsa.PrivateKey
@@ -29,7 +37,7 @@ type mockLogtoServer struct {
 	seq         int
 	hasPassword bool
 	password    string
-	codes       map[string]string
+	codes       map[string]mockAuthCode
 	refresh     map[string]bool
 }
 
@@ -44,7 +52,7 @@ func startMockLogtoServer(t *testing.T, sub, mainlandPhone string) *mockLogtoSer
 		kid:     "mock-es384-1",
 		sub:     sub,
 		phone:   "86" + mainlandPhone,
-		codes:   map[string]string{},
+		codes:   map[string]mockAuthCode{},
 		refresh: map[string]bool{},
 	}
 	mux := http.NewServeMux()
@@ -74,10 +82,19 @@ func (m *mockLogtoServer) handleJWKS(w http.ResponseWriter, _ *http.Request) {
 
 func (m *mockLogtoServer) handleAuth(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	if q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || q.Get("prompt") != "consent" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	m.mu.Lock()
 	m.seq++
 	code := fmt.Sprintf("mock-code-%d", m.seq)
-	m.codes[code] = q.Get("nonce")
+	m.codes[code] = mockAuthCode{
+		nonce:       q.Get("nonce"),
+		challenge:   q.Get("code_challenge"),
+		redirectURI: q.Get("redirect_uri"),
+		clientID:    q.Get("client_id"),
+	}
 	m.mu.Unlock()
 	target, _ := url.Parse(q.Get("redirect_uri"))
 	rq := target.Query()
@@ -99,13 +116,20 @@ func (m *mockLogtoServer) handleToken(w http.ResponseWriter, r *http.Request) {
 	switch r.Form.Get("grant_type") {
 	case "authorization_code":
 		code := r.Form.Get("code")
-		var ok bool
-		nonce, ok = m.codes[code]
+		entry, ok := m.codes[code]
 		if !ok {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		delete(m.codes, code)
+		sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
+		if base64.RawURLEncoding.EncodeToString(sum[:]) != entry.challenge ||
+			r.Form.Get("redirect_uri") != entry.redirectURI ||
+			r.Form.Get("client_id") != entry.clientID {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		nonce = entry.nonce
 	case "refresh_token":
 		rt := r.Form.Get("refresh_token")
 		if !m.refresh[rt] {

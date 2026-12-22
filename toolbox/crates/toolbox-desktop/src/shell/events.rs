@@ -8,7 +8,7 @@ pub(super) struct Event {
 
 pub(super) enum Msg {
     Session(api::Resume),
-    SsoOpened(String),
+    SsoOpened(u64, String),
     Loaded(Box<Workspace>, HashSet<String>),
     Quota(Quota),
     Saved,
@@ -40,8 +40,13 @@ impl Desk {
             return;
         }
         self.busy.remove(&event.tag);
-        if event.tag == "sso" && event.result.is_err() {
-            self.sso_url = None;
+        if let Some(gen_str) = event.tag.strip_prefix("sso:") {
+            if gen_str.parse::<u64>().ok() != Some(self.sso_gen) {
+                return;
+            }
+            if event.result.is_err() {
+                self.sso_url = None;
+            }
         }
         match event.result {
             Ok(msg) => self.accept(msg, w, cx),
@@ -53,7 +58,10 @@ impl Desk {
     fn accept(&mut self, msg: Msg, w: &mut Window, cx: &mut Context<Self>) {
         match msg {
             Msg::Session(state) => self.session(state, cx),
-            Msg::SsoOpened(url) => {
+            Msg::SsoOpened(gen, url) => {
+                if gen != self.sso_gen {
+                    return;
+                }
                 let _ = open::that_detached(&url);
                 self.sso_url = Some(url);
             }

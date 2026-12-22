@@ -52,6 +52,24 @@ fn sso_auth_has_no_sms_or_password_inputs_and_supports_cancel(cx: &mut TestAppCo
         w.render_frame(cx);
         assert!(w.find("sso-login").visible());
         assert!(w.try_find("reopen-browser").is_none());
+        // Stale cancellation event from an older SSO generation must not wipe a newer flow.
+        desktop.update(cx, |s, cx| {
+            s.sso_gen = 2;
+            s.sso_url = Some("https://example.logto.app/oidc/auth?next=2".into());
+            s.busy.insert("sso:2".into());
+            s.handle(
+                super::Event {
+                    epoch: s.epoch,
+                    tag: "sso:1".into(),
+                    result: Err(toolbox_core::api::ApiError::Input("已取消登录".into())),
+                },
+                w,
+                cx,
+            );
+            assert!(s.sso_url.is_some());
+            assert!(s.busy.contains("sso:2"));
+            assert!(s.notice.is_empty());
+        });
     })
     .unwrap();
 }

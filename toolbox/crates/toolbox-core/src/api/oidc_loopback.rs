@@ -59,7 +59,7 @@ async fn read_request_target(stream: &mut TcpStream) -> Option<String> {
             break;
         }
         buf.extend_from_slice(&chunk[..n]);
-        if buf.windows(2).any(|w| w == b"\r\n") {
+        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
             break;
         }
     }
@@ -130,4 +130,6 @@ p{{margin:0;font-size:14px;line-height:1.6;color:#51657F}}\
     );
     let _ = stream.write_all(head.as_bytes()).await;
     let _ = stream.write_all(body.as_bytes()).await;
+    let _ = stream.flush().await;
+    let _ = stream.shutdown().await;
 }

@@ -35,10 +35,10 @@ impl ApiError {
 
 fn friendly(code: &str) -> &'static str {
     match code {
-        "UNAUTHORIZED" => "手机号、密码或验证码不正确",
+        "UNAUTHORIZED" => "登录已失效或原密码不正确",
         "FORBIDDEN" => "当前账号无法进行该操作",
         "NOT_FOUND" => "内容不存在或已被删除",
-        "INVALID_ARGUMENT" => "请检查填写的内容和图片格式",
+        "INVALID_ARGUMENT" => "请检查填写的内容是否正确",
         "ACCOUNT_LOCKED" => "账号已锁定，请联系售后",
         "SMS_RATE_LIMITED" | "RATE_LIMITED" => "操作频繁，请稍后重试",
         "QUOTA_INSUFFICIENT" | "ZERO_QUOTA_BLOCKED" => "可用额度不足，请减少张数或兑换额度",

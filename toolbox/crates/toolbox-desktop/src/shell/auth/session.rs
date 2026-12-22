@@ -9,6 +9,7 @@ impl Desk {
         let (id, profile) = match state {
             api::Resume::SignedOut => return,
             api::Resume::Online(user) => {
+                self.sso_gen += 1;
                 self.sso_url = None;
                 cx.activate(true);
                 (user.id.clone(), Some(user))
@@ -78,6 +79,7 @@ impl Desk {
         self.account = None;
         self.quota = None;
         self.search.clear();
+        self.sso_gen += 1;
         self.sso_url = None;
         self.password_banner_dismissed = false;
         self.route(Screen::Auth, w, cx);

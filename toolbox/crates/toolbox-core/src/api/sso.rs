@@ -1,5 +1,5 @@
 use super::{
-    Api, AuthConfig, FirstScreen, Profile, Result,
+    Api, ApiError, AuthConfig, FirstScreen, Profile, Result,
     oidc::{self, OidcChallenge},
     oidc_loopback,
     oidc_token::{self, OidcTokens},
@@ -52,19 +52,28 @@ impl Api {
     }
 
     pub async fn complete_sso(&self, flow: SsoFlow) -> Result<Profile> {
+        let cancel = flow.cancel.clone();
         let code =
             oidc_loopback::wait_for_callback(flow.listener, &flow.challenge.state, flow.cancel, SSO_TIMEOUT)
                 .await?;
-        let tokens = oidc_token::exchange_code(
-            &self.client,
-            &flow.cfg,
-            &code,
-            &flow.challenge.redirect_uri,
-            &flow.challenge.verifier,
-            &flow.challenge.nonce,
-        )
-        .await?;
-        let profile = self.fetch_me(&tokens.bearer).await?;
+        let tokens = tokio::select! {
+            _ = cancel.cancelled() => return Err(ApiError::Input("已取消登录".into())),
+            res = oidc_token::exchange_code(
+                &self.client,
+                &flow.cfg,
+                &code,
+                &flow.challenge.redirect_uri,
+                &flow.challenge.verifier,
+                &flow.challenge.nonce,
+            ) => res?,
+        };
+        let profile = tokio::select! {
+            _ = cancel.cancelled() => return Err(ApiError::Input("已取消登录".into())),
+            res = self.fetch_me(&tokens.bearer) => res?,
+        };
+        if cancel.is_cancelled() {
+            return Err(ApiError::Input("已取消登录".into()));
+        }
         self.check()?;
         let mut slot = self.tokens.lock().await;
         self.persist_tokens(&profile.id, &tokens, true, &mut slot).await?;
@@ -130,17 +139,23 @@ impl Api {
         if let Some(tokens) = saved
             && !self.blocked()
         {
-            if let Some(cfg) = self.oidc_config.lock().await.clone() {
-                oidc_token::revoke_token(&self.client, &cfg, &tokens.refresh_token).await;
-            }
-            if let Some(bearer) = tokens.access_token {
-                let _ = self
-                    .request(Method::POST, "/auth/logout")
-                    .bearer_auth(bearer)
-                    .timeout(Duration::from_secs(5))
-                    .send()
-                    .await;
-            }
+            let cfg = self.oidc_config.lock().await.clone();
+            let revoke = async {
+                if let Some(cfg) = cfg.as_ref() {
+                    oidc_token::revoke_token(&self.client, cfg, &tokens.refresh_token).await;
+                }
+            };
+            let backend_logout = async {
+                if let Some(bearer) = tokens.access_token.as_deref() {
+                    let _ = self
+                        .request(Method::POST, "/auth/logout")
+                        .bearer_auth(bearer)
+                        .timeout(Duration::from_secs(5))
+                        .send()
+                        .await;
+                }
+            };
+            tokio::join!(revoke, backend_logout);
         }
         Ok(())
     }

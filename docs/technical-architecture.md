@@ -1,5 +1,15 @@
 # 熊掌柜Ozon工具箱 — 系统架构、数据库与 API 契约设计文档
 
+## v2.1.0 Logto Cloud SSO 架构增量
+
+自 `v2.1.0` 起，客户端账号认证迁移至托管版 **Logto Cloud**（详见 [v2.1.0 发布说明](releases/v2.1.0.md)）：
+
+- **双模式 JWT 验签**：`LOGTO_API_RESOURCE` 留空（Free Plan 默认）时桌面端请求 `prompt=consent` 并使用 ES384 OIDC `id_token`（`aud` 匹配 `AllowedClientIDs`）；配置非空资源时切换为 `access_token`。服务端 `internal/service/auth/logto_jwks.go` 仅接受 `ES384` / `RS256`，校验 `iss`/`exp`/`aud` 与 PostgreSQL 实时 `users.status`。
+- **桌面端 PKCE Loopback**：`toolbox-core` 实现 `oidc.rs` / `oidc_token.rs` / `oidc_loopback.rs` / `sso.rs`，监听 `127.0.0.1:41731..=41735` 并校验 `state`/`nonce`；刷新令牌轮换后先以 `access_token = None` 持久化再拉取 `/api/v1/auth/me` 以保障离线容错；保留 `AuthTokensPayload` 字段不变以兼容隔离的旧版 Tauri。
+- **数据库与迁移**：`000003_logto_sso.up.sql` 新增 `users.logto_sub`（部分唯一索引）与 `users.has_password`，允许 `password_hash` 为空；存量用户通过 `server/backend/cmd/migrate-logto`（`--dry-run`/`--qps`/`--limit`）导入 Argon2id 哈希与禁用状态。
+- **Webhook 与后台解耦**：`POST /api/v1/webhooks/logto` 使用原始请求体常量时间 HMAC-SHA256 验签（处理 `User.SuspensionStatus.Updated`、`User.Data.Updated`、`User.Deleted`）；管理后台保持独立 `admins` 表与 `ADMIN_JWT_SECRET`，启用/禁用 SSO 用户时单向同步至 Logto。
+- **新增/调整路由**：`GET /api/v1/auth/config`、`GET /api/v1/auth/me`、`POST /api/v1/auth/password/set`、`POST /api/v1/webhooks/logto`；`AUTH_LEGACY_ENABLED=false` 时旧版 `/auth/{sms/send,register,login,refresh,password/reset}` 返回 `410 LEGACY_AUTH_DISABLED`。
+
 ## 原生 GPUI 客户端
 
 [toolbox-desktop](../toolbox/crates/toolbox-desktop/src/main.rs) 管理 GPUI 窗口、账号会话、商品工作区和图片队列。[toolbox-core](../toolbox/crates/toolbox-core/src/lib.rs) 封装存储、网络、任务、导出和升级校验。两者以 Rust 类型传递数据。旧端通过 [src-tauri](../toolbox/src-tauri/src/lib.rs) 复用本地模块。

@@ -43,15 +43,17 @@ impl Desk {
 
     pub(super) fn password(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
+        let busy = self.busy.contains("password");
+        let tone = if busy { Tone::Off } else { Tone::Primary };
         if self.needs_password() {
             return col()
                 .max_w(px(420.))
                 .gap(px(15.))
                 .child(c.title("设置登录密码"))
-                .child(self.field(Field::NewPassword, "新密码（至少 8 位，含两类字符）", "", 42., w, cx))
+                .child(self.field(Field::NewPassword, "新密码（8–32 位字母与数字组合）", "", 42., w, cx))
                 .child(self.field(Field::ConfirmPassword, "确认新密码", "", 42., w, cx))
                 .child(c.hint("首次注册后设置密码，之后也可使用手机号 + 密码直接登录。设置后无需重新登录。"))
-                .child(self.button("set-password", "保存密码", Tone::Primary, cx, |s, _, cx| {
+                .child(self.button("set-password", "保存密码", tone, cx, |s, _, cx| {
                     s.submit_set_password(cx)
                 }));
         }
@@ -60,25 +62,36 @@ impl Desk {
             .gap(px(15.))
             .child(c.title("修改登录密码"))
             .child(self.field(Field::Password, "原密码", "", 42., w, cx))
-            .child(self.field(Field::NewPassword, "新密码", "", 42., w, cx))
+            .child(self.field(Field::NewPassword, "新密码（8–32 位字母与数字组合）", "", 42., w, cx))
             .child(self.field(Field::ConfirmPassword, "确认新密码", "", 42., w, cx))
             .child(c.hint("修改后将退出当前账号，请使用新密码登录。"))
-            .child(self.button("change-password", "确认修改", Tone::Primary, cx, |s, _, cx| {
+            .child(self.button("change-password", "确认修改", tone, cx, |s, _, cx| {
                 s.submit_change_password(cx)
             }))
+    }
+
+    fn validate_new_password(&mut self, new: &str, confirm: &str, cx: &mut Context<Self>) -> bool {
+        let len = new.len();
+        let printable = new.bytes().all(|b| (0x21..=0x7e).contains(&b));
+        let has_letter = new.bytes().any(|b| b.is_ascii_alphabetic());
+        let has_digit = new.bytes().any(|b| b.is_ascii_digit());
+        if !(8..=32).contains(&len) || !printable || !has_letter || !has_digit {
+            self.feedback("新密码需为 8–32 位可见英文字符，且同时包含字母和数字。", true);
+            cx.notify();
+            return false;
+        }
+        if new != confirm {
+            self.feedback("两次输入的密码不一致。", true);
+            cx.notify();
+            return false;
+        }
+        true
     }
 
     fn submit_set_password(&mut self, cx: &mut Context<Self>) {
         let new = self.value(Field::NewPassword, cx);
         let confirm = self.value(Field::ConfirmPassword, cx);
-        if new.chars().count() < 8 {
-            self.feedback("新密码至少需要 8 位。", true);
-            cx.notify();
-            return;
-        }
-        if new != confirm {
-            self.feedback("两次输入的密码不一致。", true);
-            cx.notify();
+        if !self.validate_new_password(&new, &confirm, cx) {
             return;
         }
         let api = self.api.clone().unwrap();
@@ -98,9 +111,7 @@ impl Desk {
             cx.notify();
             return;
         }
-        if new != confirm {
-            self.feedback("两次输入的新密码不一致。", true);
-            cx.notify();
+        if !self.validate_new_password(&new, &confirm, cx) {
             return;
         }
         let api = self.api.clone().unwrap();
