@@ -17,13 +17,17 @@ const (
 
 // Service implements SMS verification, registration, multi-device login, and token lifecycle.
 type Service struct {
-	db           *pg.DB
-	tokens       *TokenManager
-	smsCfg       config.SMSConfig
-	smsSender    SMSSender
-	smsStore     *smsMemoryStore
-	loginLockout *middleware.FailLockout
-	nowFn        func() time.Time
+	db            *pg.DB
+	tokens        *TokenManager
+	smsCfg        config.SMSConfig
+	smsSender     SMSSender
+	smsStore      *smsMemoryStore
+	loginLockout  *middleware.FailLockout
+	logtoCfg      config.LogtoConfig
+	logtoVerifier LogtoVerifier
+	logtoMgmt     LogtoManagement
+	legacyEnabled bool
+	nowFn         func() time.Time
 }
 
 // NewService constructs an auth Service using the provided DB, auth/SMS configs, and SMSSender.
@@ -43,14 +47,24 @@ func NewService(db *pg.DB, authCfg config.AuthConfig, smsCfg config.SMSConfig, s
 		sender = NewAliyunSMSClient(smsCfg, false)
 	}
 	return &Service{
-		db:           db,
-		tokens:       tm,
-		smsCfg:       smsCfg,
-		smsSender:    sender,
-		smsStore:     newSMSMemoryStore(),
-		loginLockout: middleware.NewFailLockout(),
-		nowFn:        func() time.Time { return time.Now().UTC() },
+		db:            db,
+		tokens:        tm,
+		smsCfg:        smsCfg,
+		smsSender:     sender,
+		smsStore:      newSMSMemoryStore(),
+		loginLockout:  middleware.NewFailLockout(),
+		legacyEnabled: true,
+		nowFn:         func() time.Time { return time.Now().UTC() },
 	}, nil
+}
+
+// WithLogto enables Logto Cloud SSO verification, Management API operations, and legacy auth toggle.
+func (s *Service) WithLogto(cfg config.LogtoConfig, verifier LogtoVerifier, mgmt LogtoManagement) *Service {
+	s.logtoCfg = cfg
+	s.logtoVerifier = verifier
+	s.logtoMgmt = mgmt
+	s.legacyEnabled = cfg.LegacyAuthEnabled
+	return s
 }
 
 // SetClock overrides the internal clock for deterministic testing.
@@ -64,8 +78,14 @@ func (s *Service) now() time.Time {
 	return s.nowFn().UTC()
 }
 
-// VerifyAccessToken validates JWT signature/expiry and ensures the session and user remain active.
+// VerifyAccessToken validates Logto ES384/RS256 JWTs and (while enabled) legacy HS256 session JWTs.
 func (s *Service) VerifyAccessToken(ctx context.Context, token string) (middleware.UserClaims, error) {
+	if s.logtoVerifier != nil && isAsymmetricJWT(token) {
+		return s.verifyLogtoClaims(ctx, token)
+	}
+	if !s.legacyEnabled {
+		return middleware.UserClaims{}, errors.New("legacy auth disabled")
+	}
 	claims, err := s.tokens.VerifyAccessToken(ctx, token)
 	if err != nil {
 		return middleware.UserClaims{}, err

@@ -119,6 +119,9 @@ func initServices(ctx context.Context, cfg config.Config, db *pg.DB, s3Store *st
 	if err := errors.Join(e1, e2, e3, e4); err != nil {
 		return appServices{}, err
 	}
+	if err := initLogto(ctx, cfg.Logto, authSvc, adminSvc); err != nil {
+		return appServices{}, err
+	}
 
 	gw := router.NewGateway(router.NewPGStore(db.Pool()), cfg.Crypto.AESGCMKey, router.DefaultCircuitConfig(), nil, nil)
 	adminSvc.WithProviderMetrics(routerMetricsAdapter{gw: gw})

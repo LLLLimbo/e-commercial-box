@@ -28,6 +28,8 @@ const (
 	CodeRedeemInvalidOrUsed    = "REDEEM_INVALID_OR_USED"
 	CodeFileTooLarge           = "FILE_TOO_LARGE"
 	CodeUnsupportedMediaType   = "UNSUPPORTED_MEDIA_TYPE"
+	CodePasswordAlreadySet     = "PASSWORD_ALREADY_SET"
+	CodeLegacyAuthDisabled     = "LEGACY_AUTH_DISABLED"
 )
 
 // AppError represents a domain or API error with an explicit error code and HTTP status.

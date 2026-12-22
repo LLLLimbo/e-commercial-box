@@ -45,6 +45,10 @@ type ResetPasswordRequest struct {
 	NewPassword string `json:"newPassword"`
 }
 
+type SetPasswordRequest struct {
+	NewPassword string `json:"newPassword"`
+}
+
 type UserProfile struct {
 	ID             string `json:"id"`
 	Phone          string `json:"phone"`
@@ -52,6 +56,8 @@ type UserProfile struct {
 	FrozenQuota    int64  `json:"frozenQuota"`
 	TotalGenerated int64  `json:"totalGenerated"`
 	Status         string `json:"status"`
+	HasPassword    bool   `json:"hasPassword"`
+	AuthProvider   string `json:"authProvider,omitempty"`
 }
 
 type AuthResponse struct {

@@ -68,12 +68,13 @@ func (s *Service) UpdateUserStatus(ctx context.Context, adminID, userID string, 
 	}
 	now := s.now()
 	var updated AdminUserItem
+	var logtoSub *string
 	err := s.db.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
 			UPDATE users SET status = $1, updated_at = $2 WHERE id = $3
-			RETURNING id::text, phone, available_quota, frozen_quota, total_generated, status, created_at, updated_at
+			RETURNING id::text, phone, available_quota, frozen_quota, total_generated, status, created_at, updated_at, logto_sub
 		`, status, now, userID).Scan(
-			&updated.ID, &updated.Phone, &updated.AvailableQuota, &updated.FrozenQuota, &updated.TotalGenerated, &updated.Status, &updated.CreatedAt, &updated.UpdatedAt,
+			&updated.ID, &updated.Phone, &updated.AvailableQuota, &updated.FrozenQuota, &updated.TotalGenerated, &updated.Status, &updated.CreatedAt, &updated.UpdatedAt, &logtoSub,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.NewError(domain.CodeNotFound, http.StatusNotFound, "user not found")
@@ -90,6 +91,11 @@ func (s *Service) UpdateUserStatus(ctx context.Context, adminID, userID string, 
 			"status": status, "reason": strings.TrimSpace(req.Reason),
 		})
 	})
+	if err == nil && s.suspensionSyncer != nil && logtoSub != nil && *logtoSub != "" {
+		if syncErr := s.suspensionSyncer.SyncUserSuspended(ctx, *logtoSub, status == string(domain.UserStatusDisabled)); syncErr != nil {
+			return updated, domain.WrapError(domain.CodeServiceUnavailable, http.StatusBadGateway, "本地状态已更新，但 Logto 同步失败，请稍后重试", syncErr)
+		}
+	}
 	return updated, err
 }
 

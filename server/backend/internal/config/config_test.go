@@ -85,3 +85,63 @@ func TestLoadFromEnvValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadFromEnvLogtoModes(t *testing.T) {
+	t.Run("free plan id_token mode defaults", func(t *testing.T) {
+		env := validBaseEnv()
+		env["LOGTO_ENABLED"] = "true"
+		env["LOGTO_ENDPOINT"] = "https://prod.example.logto.app/"
+		env["LOGTO_DESKTOP_CLIENT_ID"] = "desktop-client-1"
+		env["LOGTO_ALLOWED_CLIENT_IDS"] = "web-client-2,desktop-client-1"
+		cfg, err := LoadFromEnv(mapLookup(env))
+		if err != nil {
+			t.Fatalf("expected valid logto config, got %v", err)
+		}
+		if cfg.Logto.Issuer != "https://prod.example.logto.app/oidc" || cfg.Logto.JWKSURL != "https://prod.example.logto.app/oidc/jwks" {
+			t.Fatalf("unexpected derived endpoints: %+v", cfg.Logto)
+		}
+		if cfg.Logto.TokenUse() != TokenUseIDToken {
+			t.Fatalf("expected id_token mode, got %s", cfg.Logto.TokenUse())
+		}
+		if len(cfg.Logto.AllowedClientIDs) != 2 || !cfg.Logto.LegacyAuthEnabled {
+			t.Fatalf("unexpected allowed/legacy fields: %+v", cfg.Logto)
+		}
+		if len(cfg.Logto.RedirectPorts) != 5 || cfg.Logto.RedirectPorts[0] != 41731 {
+			t.Fatalf("unexpected default redirect ports: %+v", cfg.Logto.RedirectPorts)
+		}
+	})
+
+	t.Run("pro api resource access_token mode", func(t *testing.T) {
+		env := validBaseEnv()
+		env["LOGTO_ENABLED"] = "true"
+		env["LOGTO_ENDPOINT"] = "https://dev.example.logto.app"
+		env["LOGTO_DESKTOP_CLIENT_ID"] = "desktop-dev"
+		env["LOGTO_API_RESOURCE"] = "https://dev.ecommercialbox.xzg.info/api"
+		env["AUTH_LEGACY_ENABLED"] = "false"
+		cfg, err := LoadFromEnv(mapLookup(env))
+		if err != nil {
+			t.Fatalf("expected valid pro logto config, got %v", err)
+		}
+		if cfg.Logto.TokenUse() != TokenUseAccessToken || cfg.Logto.LegacyAuthEnabled {
+			t.Fatalf("unexpected pro mode flags: %+v", cfg.Logto)
+		}
+	})
+
+	t.Run("validation rejects incomplete or unsafe logto config", func(t *testing.T) {
+		cases := []map[string]string{
+			{"LOGTO_ENABLED": "true"},
+			{"LOGTO_ENABLED": "true", "LOGTO_ENDPOINT": "https://dev.example.logto.app", "LOGTO_DESKTOP_CLIENT_ID": "c", "LOGTO_M2M_APP_ID": "only-id"},
+			{"LOGTO_ENABLED": "false", "AUTH_LEGACY_ENABLED": "false"},
+			{"APP_ENV": "production", "LOGTO_ENABLED": "true", "LOGTO_ENDPOINT": "http://dev.example.logto.app", "LOGTO_DESKTOP_CLIENT_ID": "c"},
+		}
+		for _, extra := range cases {
+			env := validBaseEnv()
+			for k, v := range extra {
+				env[k] = v
+			}
+			if _, err := LoadFromEnv(mapLookup(env)); err == nil {
+				t.Fatalf("expected validation error for %+v", extra)
+			}
+		}
+	})
+}

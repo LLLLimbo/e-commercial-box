@@ -2,6 +2,8 @@ package admin
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -255,4 +257,92 @@ func (s *stubProviderMetrics) ResetProviderCircuit(providerID string) {
 
 func (s *stubProviderMetrics) GetProviderHealth24h(string) (int64, float64) {
 	return 0, 100.0
+}
+
+type fakeSuspensionSyncer struct {
+	calls []struct {
+		sub       string
+		suspended bool
+	}
+	err error
+}
+
+func (f *fakeSuspensionSyncer) SyncUserSuspended(_ context.Context, logtoSub string, suspended bool) error {
+	f.calls = append(f.calls, struct {
+		sub       string
+		suspended bool
+	}{sub: logtoSub, suspended: suspended})
+	return f.err
+}
+
+func TestUpdateUserStatusSuspensionSync(t *testing.T) {
+	db := openAdminTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+
+	syncer := &fakeSuspensionSyncer{}
+	svc, err := NewService(db, nil, config.AuthConfig{AdminJWTSecret: "test-admin-jwt-secret-16"}, config.CryptoConfig{AESGCMKey: make([]byte, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.WithSuspensionSyncer(syncer)
+
+	var adminID string
+	if err := db.Pool().QueryRow(ctx, `
+		INSERT INTO admins (username, password_hash, role, enabled)
+		VALUES ($1, '$argon2id$test', 'super_admin', true) RETURNING id::text
+	`, "sync-adm-"+uuid.NewString()[:8]).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = db.Pool().Exec(ctx, `DELETE FROM admin_audit_logs WHERE admin_id = $1`, adminID)
+		_, _ = db.Pool().Exec(ctx, `DELETE FROM admins WHERE id = $1`, adminID)
+	}()
+
+	ssoSub := "logto-admin-sync-" + uuid.NewString()[:8]
+	var ssoUID, legacyUID string
+	if err := db.Pool().QueryRow(ctx, `
+		INSERT INTO users (phone, logto_sub, password_hash, has_password, status)
+		VALUES ($1, $2, '', true, 'active') RETURNING id::text
+	`, fmt.Sprintf("137%08d", uuid.New().ID()%100000000), ssoSub).Scan(&ssoUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool().QueryRow(ctx, `
+		INSERT INTO users (phone, password_hash, has_password, status)
+		VALUES ($1, '$argon2id$test', true, 'active') RETURNING id::text
+	`, fmt.Sprintf("136%08d", uuid.New().ID()%100000000)).Scan(&legacyUID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = db.Pool().Exec(ctx, `DELETE FROM users WHERE id IN ($1, $2)`, ssoUID, legacyUID)
+	}()
+
+	// Non-SSO user skips sync.
+	if _, err := svc.UpdateUserStatus(ctx, adminID, legacyUID, UpdateUserStatusRequest{Status: "disabled", Reason: "test"}); err != nil {
+		t.Fatalf("legacy UpdateUserStatus failed: %v", err)
+	}
+	if len(syncer.calls) != 0 {
+		t.Fatalf("expected no sync call for non-SSO user, got %+v", syncer.calls)
+	}
+
+	// SSO disable + enable propagate suspended=true then false.
+	if _, err := svc.UpdateUserStatus(ctx, adminID, ssoUID, UpdateUserStatusRequest{Status: "disabled", Reason: "policy"}); err != nil {
+		t.Fatalf("SSO disable failed: %v", err)
+	}
+	if _, err := svc.UpdateUserStatus(ctx, adminID, ssoUID, UpdateUserStatusRequest{Status: "active", Reason: "restore"}); err != nil {
+		t.Fatalf("SSO enable failed: %v", err)
+	}
+	if len(syncer.calls) != 2 || syncer.calls[0].sub != ssoSub || !syncer.calls[0].suspended || syncer.calls[1].suspended {
+		t.Fatalf("unexpected sync calls: %+v", syncer.calls)
+	}
+
+	// Sync error returns structured 502 while PG commit persists.
+	syncer.err = errors.New("logto timeout")
+	updated, err := svc.UpdateUserStatus(ctx, adminID, ssoUID, UpdateUserStatusRequest{Status: "disabled", Reason: "sync fail"})
+	if err == nil || !domain.IsCode(err, domain.CodeServiceUnavailable) || updated.Status != "disabled" {
+		t.Fatalf("expected structured SERVICE_UNAVAILABLE with disabled user, got updated=%+v err=%v", updated, err)
+	}
+	if got, gErr := svc.GetUserByID(ctx, ssoUID); gErr != nil || got.Status != "disabled" {
+		t.Fatalf("expected PG status committed as disabled, got %+v err=%v", got, gErr)
+	}
 }

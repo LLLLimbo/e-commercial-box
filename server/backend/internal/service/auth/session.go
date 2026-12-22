@@ -71,18 +71,22 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest) (AuthResponse
 	return s.buildAuthResponse(profile, sessionID, deviceID, domain.Platform(platform), newPlain, now)
 }
 
-// ChangePassword updates password for an authenticated user after verifying oldPassword (no SMS).
+// ChangePassword updates password for an authenticated user (via Logto Management API for SSO users).
 func (s *Service) ChangePassword(ctx context.Context, userID string, req ChangePasswordRequest) error {
 	if err := ValidatePasswordStrength(req.NewPassword); err != nil {
 		return err
 	}
 	var pwHash string
-	err := s.db.Pool().QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, userID).Scan(&pwHash)
+	var logtoSub *string
+	err := s.db.Pool().QueryRow(ctx, `SELECT COALESCE(password_hash, ''), logto_sub FROM users WHERE id = $1`, userID).Scan(&pwHash, &logtoSub)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.NewError(domain.CodeNotFound, http.StatusNotFound, "用户不存在")
 	}
 	if err != nil {
 		return err
+	}
+	if logtoSub != nil && *logtoSub != "" {
+		return s.changePasswordSSO(ctx, userID, *logtoSub, req)
 	}
 	ok, err := VerifyPassword(req.OldPassword, pwHash)
 	if err != nil || !ok {
@@ -92,7 +96,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID string, req ChangeP
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Pool().Exec(ctx, `UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3`, newHash, s.now(), userID)
+	_, err = s.db.Pool().Exec(ctx, `UPDATE users SET password_hash = $1, has_password = true, updated_at = $2 WHERE id = $3`, newHash, s.now(), userID)
 	return err
 }
 
@@ -140,8 +144,11 @@ func (s *Service) ResetPassword(ctx context.Context, req ResetPasswordRequest) e
 	return err
 }
 
-// Logout revokes the current device session.
+// Logout revokes the current device session (no-op for stateless Logto SSO sessions).
 func (s *Service) Logout(ctx context.Context, userID, sessionID string) error {
+	if strings.HasPrefix(sessionID, "logto:") {
+		return nil
+	}
 	_, err := s.db.Pool().Exec(ctx, `
 		UPDATE user_sessions SET revoked_at = $1 WHERE id = $2 AND user_id = $3 AND revoked_at IS NULL
 	`, s.now(), sessionID, userID)

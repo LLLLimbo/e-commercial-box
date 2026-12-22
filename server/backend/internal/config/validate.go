@@ -21,6 +21,9 @@ func (c Config) Validate() error {
 	if len(c.Crypto.AESGCMKey) != 32 {
 		return errors.New("AES_GCM_KEY must decode to 32 bytes for AES-256-GCM")
 	}
+	if err := c.Logto.ValidateForEnv(c.App.Env); err != nil {
+		return err
+	}
 	return c.SMS.Validate()
 }
 

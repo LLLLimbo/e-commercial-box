@@ -24,6 +24,7 @@ type Config struct {
 	Auth    AuthConfig
 	Crypto  CryptoConfig
 	SMS     SMSConfig
+	Logto   LogtoConfig
 	Queue   QueueConfig
 }
 
@@ -101,6 +102,7 @@ func LoadFromEnv(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.Crypto = CryptoConfig{AESGCMKey: aesKey}
 	cfg.SMS = loadSMSConfig(lookup)
+	cfg.Logto = loadLogtoConfig(lookup)
 	cfg.Queue = loadQueueConfig(lookup)
 
 	if err := cfg.Validate(); err != nil {
