@@ -27,7 +27,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use style::*;
 use tokio::runtime::Runtime;
@@ -54,14 +54,6 @@ enum Screen {
     Password,
 }
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum AuthMode {
-    #[default]
-    Login,
-    Register,
-    Reset,
-}
-
 pub struct Desk {
     c: Colors,
     theme: String,
@@ -78,8 +70,9 @@ pub struct Desk {
     account: Option<Account>,
     quota: Option<Quota>,
     screen: Screen,
-    auth_mode: AuthMode,
-    cooldown: Option<Instant>,
+    sso_url: Option<String>,
+    sso_gen: u64,
+    password_banner_dismissed: bool,
     book: Book,
     form: Form,
     notice: String,
@@ -142,8 +135,9 @@ impl Desk {
             account: None,
             quota: None,
             screen: Screen::Auth,
-            auth_mode: AuthMode::Login,
-            cooldown: None,
+            sso_url: None,
+            sso_gen: 0,
+            password_banner_dismissed: false,
             book: Book::default(),
             form: Form::new(),
             notice: String::new(),

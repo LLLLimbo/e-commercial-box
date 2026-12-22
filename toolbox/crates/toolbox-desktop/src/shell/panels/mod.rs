@@ -1,4 +1,5 @@
 mod inbox;
+mod password;
 mod settings;
 mod updates;
 mod wallet;
@@ -33,6 +34,7 @@ pub(super) enum Change {
     UpdateUnavailable(bool),
     Installer(PathBuf),
     LoggedOut,
+    PasswordSet,
     PasswordChanged,
     Removed(String),
     Export(PathBuf, usize),
@@ -104,6 +106,15 @@ impl Desk {
             }
             Change::Installer(path) => self.install(path, cx),
             Change::LoggedOut => self.signed_out(w, cx),
+            Change::PasswordSet => {
+                if let Some(p) = &mut self.profile {
+                    p.has_password = true;
+                }
+                self.form.remove(&Field::NewPassword);
+                self.form.remove(&Field::ConfirmPassword);
+                self.password_banner_dismissed = true;
+                self.feedback("登录密码已设置，下次可使用手机号 + 密码登录。", false);
+            }
             Change::PasswordChanged => {
                 self.signed_out(w, cx);
                 self.feedback("密码已修改，请重新登录。", false);
@@ -132,36 +143,15 @@ impl Desk {
         cx.notify();
     }
 
-    fn password(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
-        let c = self.c;
-        col()
-            .max_w(px(420.))
-            .gap(px(15.))
-            .child(c.title("修改登录密码"))
-            .child(self.field(Field::Password, "原密码", "", 42., w, cx))
-            .child(self.field(Field::NewPassword, "新密码", "", 42., w, cx))
-            .child(c.hint("修改后将退出当前账号，请使用新密码登录。"))
-            .child(self.button("change-password", "确认修改", Tone::Primary, cx, |s, _, cx| {
-                let old = s.value(Field::Password, cx);
-                let new = s.value(Field::NewPassword, cx);
-                let api = s.api.clone().unwrap();
-                s.start("password", async move {
-                    api.change_password(&old, &new).await?;
-                    api.logout().await?;
-                    Ok(Msg::Panel(Change::PasswordChanged))
-                });
-                cx.notify()
-            }))
-    }
-
     fn panel_tabs(&self, cx: &Context<Self>) -> Div {
         let mut tabs = col().w(px(168.)).gap(px(8.)).flex_shrink_0();
+        let pw_label = if self.needs_password() { "设置密码" } else { "修改密码" };
         for (screen, label) in [
             (Screen::Settings, "通用设置"),
             (Screen::Wallet, "额度中心"),
             (Screen::Inbox, "消息公告"),
             (Screen::Support, "售后支持"),
-            (Screen::Password, "修改密码"),
+            (Screen::Password, pw_label),
         ] {
             let tone = if self.screen == screen { Tone::Selected } else { Tone::Secondary };
             tabs = tabs.child(

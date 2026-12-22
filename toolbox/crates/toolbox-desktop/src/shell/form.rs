@@ -3,10 +3,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Field {
-    Phone,
     Password,
-    Sms,
     NewPassword,
+    ConfirmPassword,
     Code,
     Search,
     Title,
@@ -25,7 +24,7 @@ pub enum Field {
 
 impl Field {
     fn secret(&self) -> bool {
-        matches!(self, Self::Password | Self::NewPassword)
+        matches!(self, Self::Password | Self::NewPassword | Self::ConfirmPassword)
     }
 }
 
@@ -128,13 +127,9 @@ impl Desk {
     }
 
     fn input(&mut self, key: Field, event: &InputEvent, w: &mut Window, cx: &mut Context<Self>) {
-        match event {
-            InputEvent::PressEnter { .. } if self.screen == Screen::Auth => self.submit_auth(cx),
-            InputEvent::Change => {
-                let value = self.value(key.clone(), cx);
-                self.change_field(key, value, w, cx);
-            }
-            _ => {}
+        if let InputEvent::Change = event {
+            let value = self.value(key.clone(), cx);
+            self.change_field(key, value, w, cx);
         }
         cx.notify();
     }

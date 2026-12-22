@@ -3,7 +3,7 @@ use std::{collections::HashSet, path::Path, sync::Arc, time::Duration};
 use tempfile::tempdir;
 use tokio::{sync::mpsc, time::timeout};
 use toolbox_core::{
-    api::{Api, Resume},
+    api::{Api, FirstScreen, Profile, Resume},
     auth_store::{AuthStore, InMemorySecretBackend},
     delivery::Delivery,
     local::Storage,
@@ -33,6 +33,14 @@ async fn wait_for(api: &Arc<Api>, initial: &Run, target: Status) -> Run {
     result
 }
 
+async fn sso_login(api: &Api, screen: FirstScreen) -> Profile {
+    let flow = api.prepare_sso(screen).await.expect("prepare sso");
+    let url = flow.auth_url.clone();
+    let (cb, res) = tokio::join!(reqwest::get(url), api.complete_sso(flow));
+    assert_eq!(cb.expect("simulate browser redirect").status(), 200);
+    res.expect("complete sso")
+}
+
 #[tokio::test]
 #[ignore = "Run through TestNativeDesktopContract with PostgreSQL and RustFS"]
 async fn desktop_to_go() {
@@ -43,10 +51,11 @@ async fn desktop_to_go() {
     let auth =
         Arc::new(AuthStore::with_backend(store.db.clone(), Arc::new(InMemorySecretBackend::default())));
     let api = Arc::new(Api::new(&origin, "windows-x86_64", auth.clone()).unwrap());
-    let phone = std::env::var("TOOLBOX_TEST_PHONE").unwrap();
-    let sms = std::env::var("TOOLBOX_TEST_SMS").unwrap();
-    let user = api.login(&phone, "TestPass123", Some(&sms)).await.expect("register account").id;
+    let profile = sso_login(&api, FirstScreen::Register).await;
+    assert!(!profile.has_password);
+    let user = profile.id;
     assert_balance(&api, 0, 0, 0).await;
+    api.set_password("TestPass123").await.expect("initial password setup");
     let code = std::env::var("TOOLBOX_TEST_CODE").unwrap();
     let key = uuid::Uuid::new_v4().to_string();
     for _ in 0..2 {
@@ -113,7 +122,9 @@ async fn desktop_to_go() {
     api.logout().await.unwrap();
     let next = Api::new(&origin, "macos-aarch64", auth).unwrap();
     assert!(matches!(next.restore().await.unwrap(), Resume::SignedOut));
-    assert_eq!(next.login(&phone, "ChangedPass321", None).await.unwrap().id, user);
+    let again = sso_login(&next, FirstScreen::SignIn).await;
+    assert_eq!(again.id, user);
+    assert!(again.has_password);
     next.logout().await.unwrap();
 }
 

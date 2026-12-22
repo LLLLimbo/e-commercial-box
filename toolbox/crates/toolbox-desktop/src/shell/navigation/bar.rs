@@ -7,7 +7,7 @@ impl Desk {
             Screen::Library => "作品库".into(),
             Screen::Wallet => "额度中心".into(),
             Screen::Settings => "设置".into(),
-            Screen::Password => "修改密码".into(),
+            Screen::Password => if self.needs_password() { "设置密码" } else { "修改密码" }.into(),
             Screen::Support => "售后支持".into(),
             Screen::Inbox => "消息".into(),
             Screen::Auth => String::new(),

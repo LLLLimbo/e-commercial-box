@@ -8,10 +8,9 @@ pub(super) struct Event {
 
 pub(super) enum Msg {
     Session(api::Resume),
+    SsoOpened(u64, String),
     Loaded(Box<Workspace>, HashSet<String>),
     Quota(Quota),
-    Sms(u64),
-    Reset,
     Saved,
     Image(media::Loaded),
     Sync(sync::Change),
@@ -41,6 +40,14 @@ impl Desk {
             return;
         }
         self.busy.remove(&event.tag);
+        if let Some(gen_str) = event.tag.strip_prefix("sso:") {
+            if gen_str.parse::<u64>().ok() != Some(self.sso_gen) {
+                return;
+            }
+            if event.result.is_err() {
+                self.sso_url = None;
+            }
+        }
         match event.result {
             Ok(msg) => self.accept(msg, w, cx),
             Err(e) if e.gate() => self.handle_gate(e, w, cx),
@@ -50,24 +57,13 @@ impl Desk {
 
     fn accept(&mut self, msg: Msg, w: &mut Window, cx: &mut Context<Self>) {
         match msg {
-            Msg::Session(state) => self.session(state),
-            Msg::Sms(seconds) => {
-                self.cooldown = Some(Instant::now() + Duration::from_secs(seconds.min(600)));
-                self.feedback("验证码已发送", false);
-                cx.spawn(async move |this, cx| {
-                    for _ in 0..seconds.min(600) {
-                        cx.background_executor().timer(Duration::from_secs(1)).await;
-                        if this.update(cx, |_, cx| cx.notify()).is_err() {
-                            break;
-                        }
-                    }
-                })
-                .detach();
-            }
-            Msg::Reset => {
-                self.auth_mode = AuthMode::Login;
-                self.form.clear();
-                self.feedback("密码已重置，请重新登录", false);
+            Msg::Session(state) => self.session(state, cx),
+            Msg::SsoOpened(generation, url) => {
+                if generation != self.sso_gen {
+                    return;
+                }
+                let _ = open::that_detached(&url);
+                self.sso_url = Some(url);
             }
             Msg::Loaded(state, cached) => {
                 self.book = Book::restore(*state);

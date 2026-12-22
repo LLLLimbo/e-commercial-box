@@ -111,7 +111,7 @@ func (s *Service) fetchLoginUser(ctx context.Context, phone string) (UserProfile
 		pwHash  string
 	)
 	err := s.db.Pool().QueryRow(ctx, `
-		SELECT id::text, phone, password_hash, available_quota, frozen_quota, total_generated, status
+		SELECT id::text, phone, COALESCE(password_hash, ''), available_quota, frozen_quota, total_generated, status
 		FROM users WHERE phone = $1
 	`, phone).Scan(&profile.ID, &profile.Phone, &pwHash, &profile.AvailableQuota, &profile.FrozenQuota, &profile.TotalGenerated, &profile.Status)
 	if errors.Is(err, pgx.ErrNoRows) {

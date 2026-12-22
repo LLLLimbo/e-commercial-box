@@ -35,10 +35,10 @@ impl ApiError {
 
 fn friendly(code: &str) -> &'static str {
     match code {
-        "UNAUTHORIZED" => "手机号、密码或验证码不正确",
+        "UNAUTHORIZED" => "登录已失效或原密码不正确",
         "FORBIDDEN" => "当前账号无法进行该操作",
         "NOT_FOUND" => "内容不存在或已被删除",
-        "INVALID_ARGUMENT" => "请检查填写的内容和图片格式",
+        "INVALID_ARGUMENT" => "请检查填写的内容是否正确",
         "ACCOUNT_LOCKED" => "账号已锁定，请联系售后",
         "SMS_RATE_LIMITED" | "RATE_LIMITED" => "操作频繁，请稍后重试",
         "QUOTA_INSUFFICIENT" | "ZERO_QUOTA_BLOCKED" => "可用额度不足，请减少张数或兑换额度",
@@ -48,6 +48,8 @@ fn friendly(code: &str) -> &'static str {
         "FILE_TOO_LARGE" => "图片超过大小限制",
         "UNSUPPORTED_MEDIA_TYPE" => "请选择有效的 PNG、JPEG 或 WebP 图片",
         "IDEMPOTENCY_CONFLICT" | "CONFLICT" => "状态已变化，请同步后再操作",
+        "PASSWORD_ALREADY_SET" => "已设置过密码，请使用修改密码",
+        "LEGACY_AUTH_DISABLED" => "当前版本登录方式已升级，请使用新版重新登录",
         _ => "服务暂时不可用，请稍后同步",
     }
 }

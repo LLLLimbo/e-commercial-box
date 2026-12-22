@@ -30,7 +30,7 @@ impl Desk {
             && self.screen == Screen::Studio
         {
             center = center.child(self.alert(msg.clone(), true, cx));
-        } else if let Some(banner) = self.banner(cx) {
+        } else if let Some(banner) = self.banner(cx).or_else(|| self.password_banner(cx)) {
             center = center.child(banner);
         }
         let page = match self.screen {

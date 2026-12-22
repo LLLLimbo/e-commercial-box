@@ -32,20 +32,89 @@ fn surface(cx: &mut TestAppContext, width: f32, height: f32) -> (AnyWindowHandle
 }
 
 #[gpui_kit::test]
-fn sign_in_controls_switch_without_preserving_password(cx: &mut TestAppContext) {
+fn sso_auth_has_no_sms_or_password_inputs_and_supports_cancel(cx: &mut TestAppContext) {
     let (handle, desktop) = surface(cx, 1200., 760.);
     cx.update_window(handle, |_, w, cx| {
         w.render_frame(cx);
-        assert!(w.find("login").visible());
-        w.click("field-Password", cx);
-        w.input("temporary", cx);
-        w.click("register", cx);
-        assert!(w.find("sms").visible());
-        assert!(desktop.read(cx).value(Field::Password, cx).is_empty());
-        w.click("back", cx);
-        assert!(w.try_find("sms").is_none());
-        w.click("forgot", cx);
-        assert!(w.find("sms").visible());
+        assert!(w.find("sso-login").visible());
+        assert!(w.find("sso-register").visible());
+        for absent in ["field-Phone", "field-Sms", "field-Password", "sms", "register", "forgot"] {
+            assert!(w.try_find(absent).is_none(), "legacy control {absent} should be removed");
+        }
+        desktop.update(cx, |s, cx| {
+            s.sso_url = Some("https://example.logto.app/oidc/auth".into());
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert!(w.find("reopen-browser").visible());
+        assert!(w.find("cancel-sso").visible());
+        w.click("cancel-sso", cx);
+        w.render_frame(cx);
+        assert!(w.find("sso-login").visible());
+        assert!(w.try_find("reopen-browser").is_none());
+        // Stale cancellation event from an older SSO generation must not wipe a newer flow.
+        desktop.update(cx, |s, cx| {
+            s.sso_gen = 2;
+            s.sso_url = Some("https://example.logto.app/oidc/auth?next=2".into());
+            s.busy.insert("sso:2".into());
+            s.handle(
+                super::Event {
+                    epoch: s.epoch,
+                    tag: "sso:1".into(),
+                    result: Err(toolbox_core::api::ApiError::Input("已取消登录".into())),
+                },
+                w,
+                cx,
+            );
+            assert!(s.sso_url.is_some());
+            assert!(s.busy.contains("sso:2"));
+            assert!(s.notice.is_empty());
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn password_banner_and_mode_follow_has_password(cx: &mut TestAppContext) {
+    let (handle, desktop) = surface(cx, 1200., 760.);
+    let profile = |has_password: bool| toolbox_core::api::Profile {
+        id: "u1".into(),
+        phone: "13800001111".into(),
+        available_quota: 10,
+        frozen_quota: 0,
+        total_generated: 0,
+        has_password,
+        auth_provider: "logto".into(),
+    };
+    cx.update_window(handle, |_, w, cx| {
+        desktop.update(cx, |s, cx| {
+            s.profile = Some(profile(false));
+            s.new_draft(w, cx);
+        });
+        w.render_frame(cx);
+        assert!(w.find("setup-password-cta").visible());
+        assert!(w.find("dismiss-password-banner").visible());
+        w.click("setup-password-cta", cx);
+        w.render_frame(cx);
+        assert!(w.find("set-password").visible());
+        assert!(w.try_find("field-Password").is_none());
+        assert!(w.try_find("change-password").is_none());
+        desktop.update(cx, |s, cx| s.route(super::Screen::Studio, w, cx));
+        w.render_frame(cx);
+        assert!(w.find("setup-password-cta").visible());
+        w.click("dismiss-password-banner", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("setup-password-cta").is_none());
+        desktop.update(cx, |s, cx| {
+            s.profile = Some(profile(true));
+            s.route(super::Screen::Studio, w, cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("setup-password-cta").is_none());
+        desktop.update(cx, |s, cx| s.route(super::Screen::Password, w, cx));
+        w.render_frame(cx);
+        assert!(w.find("change-password").visible());
+        assert!(w.find("field-Password").visible());
     })
     .unwrap();
 }

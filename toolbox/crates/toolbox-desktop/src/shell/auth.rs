@@ -2,123 +2,112 @@ mod session;
 use super::*;
 
 impl Desk {
-    fn phone(&self, cx: &App) -> Option<String> {
-        let phone = self.value(Field::Phone, cx).trim().to_string();
-        (phone.len() == 11 && phone.starts_with('1') && phone.bytes().all(|b| b.is_ascii_digit()))
-            .then_some(phone)
-    }
-    pub(super) fn submit_auth(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn begin_sso(&mut self, screen: api::FirstScreen, cx: &mut Context<Self>) {
         let Some(api) = self.api.clone() else { return };
-        let Some(phone) = self.phone(cx) else {
-            self.feedback("请输入 11 位手机号", true);
-            cx.notify();
-            return;
-        };
-        let password = self.value(Field::Password, cx);
-        let code = self.value(Field::Sms, cx);
-        let mode = self.auth_mode;
-        if password.is_empty() || (mode != AuthMode::Login && code.trim().is_empty()) {
-            self.feedback("请填完登录信息", true);
-            cx.notify();
-            return;
-        }
+        self.sso_gen += 1;
+        let generation = self.sso_gen;
+        let tx = self.tx.clone();
+        let epoch = self.epoch;
         self.notice.clear();
-        self.start("auth", async move {
-            if mode == AuthMode::Reset {
-                api.reset_password(&phone, &code, &password).await?;
-                Ok(Msg::Reset)
-            } else {
-                let sms = (mode == AuthMode::Register).then_some(code.as_str());
-                Ok(Msg::Session(api::Resume::Online(api.login(&phone, &password, sms).await?)))
-            }
+        self.start(format!("sso:{generation}"), async move {
+            let flow = api.prepare_sso(screen).await?;
+            let _ = tx
+                .send(Event {
+                    epoch,
+                    tag: String::new(),
+                    result: Ok(Msg::SsoOpened(generation, flow.auth_url.clone())),
+                })
+                .await;
+            let profile = api.complete_sso(flow).await?;
+            Ok(Msg::Session(api::Resume::Online(profile)))
         });
         cx.notify();
     }
-    fn sms(&mut self, cx: &mut Context<Self>) {
-        let Some(api) = self.api.clone() else { return };
-        let Some(phone) = self.phone(cx) else {
-            self.feedback("请输入 11 位手机号", true);
-            cx.notify();
-            return;
-        };
-        let register = self.auth_mode == AuthMode::Register;
-        self.start("sms", async move { Ok(Msg::Sms(api.send_sms(&phone, register).await?)) });
-        cx.notify();
-    }
-    fn switch_auth(&mut self, mode: AuthMode, cx: &mut Context<Self>) {
-        self.auth_mode = mode;
-        self.form.retain(|k, _| *k == Field::Phone);
+
+    pub(super) fn cancel_sso(&mut self, cx: &mut Context<Self>) {
+        self.sso_gen += 1;
+        if let Some(api) = &self.api {
+            api.cancel_sso();
+        }
+        self.sso_url = None;
+        self.busy.retain(|k| !k.starts_with("sso:"));
         self.notice.clear();
         cx.notify();
     }
 
-    pub(super) fn auth_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn auth_view(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
-        let busy = ["auth", "restore", "load"].iter().any(|id| self.busy.contains(*id));
-        let login = self.auth_mode == AuthMode::Login;
-        let (heading, cta) = match self.auth_mode {
-            AuthMode::Login => ("登录熊掌柜", "登录"),
-            AuthMode::Register => ("注册账号", "注册并登录"),
-            AuthMode::Reset => ("重置密码", "保存新密码"),
-        };
-        let mut form = col()
-            .gap(px(12.))
-            .child(c.title(heading))
-            .child(c.hint("使用手机号管理商品图片和生成任务"))
-            .child(div().h(px(4.)))
-            .child(self.field(Field::Phone, "手机号", "", 44., w, cx));
-        if !login {
-            form = form.child(self.sms_field(w, cx));
-        }
-        let label = if login { "密码" } else { "设置新密码" };
-        form = form.child(self.field(Field::Password, label, "", 44., w, cx));
-        if !self.notice.is_empty() {
-            form = form.child(text(self.notice.clone(), 13., if self.problem { c.error } else { c.good }))
-        }
-        form = form.child(div().h(px(2.))).child(
-            self.button(
-                "login",
-                if busy { "正在连接…" } else { cta },
-                if busy || self.api.is_none() { Tone::Off } else { Tone::Primary },
-                cx,
-                |s, _, cx| s.submit_auth(cx),
-            )
-            .w_full()
-            .h(px(43.)),
-        );
-        if login {
-            form = form.child(
-                row()
-                    .justify_between()
-                    .child(self.button("register", "注册账号", Tone::Quiet, cx, |s, _, cx| {
-                        s.switch_auth(AuthMode::Register, cx)
-                    }))
-                    .child(self.button("forgot", "忘记密码", Tone::Quiet, cx, |s, _, cx| {
-                        s.switch_auth(AuthMode::Reset, cx)
-                    })),
-            );
+        let busy = self.busy.contains("restore")
+            || self.busy.contains("load")
+            || self.busy.iter().any(|k| k.starts_with("sso:"));
+        let card = if let Some(url) = self.sso_url.clone() {
+            self.sso_waiting_card(url, cx)
         } else {
-            form = form.child(self.button("back", "返回登录", Tone::Quiet, cx, |s, _, cx| {
-                s.switch_auth(AuthMode::Login, cx)
-            }));
-        }
+            self.sso_entry_card(busy, cx)
+        };
         col()
             .size_full()
             .items_center()
             .justify_center()
             .gap(px(22.))
             .child(self.brand())
-            .child(c.panel().w(px(410.)).p(px(36.)).child(form))
+            .child(c.panel().w(px(410.)).p(px(36.)).child(card))
             .child(c.hint(format!("Ozon 工具箱    ·    v{}", api::VERSION)))
     }
 
-    fn sms_field(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
-        let seconds = self.cooldown.map_or(0, |end| end.saturating_duration_since(Instant::now()).as_secs());
-        let label = if seconds > 0 { format!("{seconds} 秒后重发") } else { "获取验证码".into() };
-        let tone = if seconds > 0 || self.busy.contains("sms") { Tone::Off } else { Tone::Selected };
-        row()
-            .gap(px(8.))
-            .child(div().flex_1().min_w_0().child(self.field(Field::Sms, "短信验证码", "", 44., w, cx)))
-            .child(self.button("sms", label, tone, cx, |s, _, cx| s.sms(cx)))
+    fn sso_entry_card(&self, busy: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let off = busy || self.api.is_none();
+        let mut form = col()
+            .gap(px(12.))
+            .child(c.title("登录熊掌柜"))
+            .child(c.hint("使用手机号验证码或密码登录；新用户请通过手机号验证码快速注册"))
+            .child(div().h(px(6.)));
+        if !self.notice.is_empty() {
+            form = form.child(text(self.notice.clone(), 13., if self.problem { c.error } else { c.good }));
+        }
+        form.child(
+            self.button(
+                "sso-login",
+                if busy { "正在准备登录…" } else { "登录熊掌柜账号" },
+                if off { Tone::Off } else { Tone::Primary },
+                cx,
+                |s, _, cx| s.begin_sso(api::FirstScreen::SignIn, cx),
+            )
+            .w_full()
+            .h(px(43.)),
+        )
+        .child(
+            self.button(
+                "sso-register",
+                "手机号快速注册",
+                if off { Tone::Off } else { Tone::Selected },
+                cx,
+                |s, _, cx| s.begin_sso(api::FirstScreen::Register, cx),
+            )
+            .w_full()
+            .h(px(43.)),
+        )
+        .child(c.hint("将打开系统浏览器完成安全认证，短信验证码与密码均由认证中心托管。"))
+    }
+
+    fn sso_waiting_card(&self, url: String, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut form = col()
+            .gap(px(12.))
+            .child(c.title("请在浏览器中完成登录"))
+            .child(c.hint("完成认证后会自动返回熊掌柜。若浏览器未自动打开，请点击下方按钮重试。"))
+            .child(div().h(px(4.)));
+        if !self.notice.is_empty() {
+            form = form.child(text(self.notice.clone(), 13., if self.problem { c.error } else { c.good }));
+        }
+        form.child(
+            self.button("reopen-browser", "重新打开浏览器", Tone::Primary, cx, move |_, _, _| {
+                let _ = open::that_detached(&url);
+            })
+            .w_full()
+            .h(px(43.)),
+        )
+        .child(self.button("cancel-sso", "取消登录", Tone::Quiet, cx, |s, _, cx| s.cancel_sso(cx)))
     }
 }

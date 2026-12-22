@@ -28,15 +28,21 @@ type adminTokenPayload struct {
 	Exp      int64  `json:"exp"`
 }
 
+// UserSuspensionSyncer propagates admin ban/unban decisions to an external SSO provider.
+type UserSuspensionSyncer interface {
+	SyncUserSuspended(ctx context.Context, logtoSub string, suspended bool) error
+}
+
 // Service implements admin authentication, RBAC, audit logging, and operational controls.
 type Service struct {
-	db          *pg.DB
-	billing     *billing.Service
-	metrics     ProviderRuntimeMetrics
-	adminSecret []byte
-	aesKey      []byte
-	tokenTTL    time.Duration
-	nowFn       func() time.Time
+	db               *pg.DB
+	billing          *billing.Service
+	metrics          ProviderRuntimeMetrics
+	suspensionSyncer UserSuspensionSyncer
+	adminSecret      []byte
+	aesKey           []byte
+	tokenTTL         time.Duration
+	nowFn            func() time.Time
 }
 
 // NewService constructs an admin Service.
@@ -63,6 +69,12 @@ func NewService(db *pg.DB, billingSvc *billing.Service, authCfg config.AuthConfi
 // WithProviderMetrics attaches runtime router circuit & health metrics to the admin service.
 func (s *Service) WithProviderMetrics(m ProviderRuntimeMetrics) *Service {
 	s.metrics = m
+	return s
+}
+
+// WithSuspensionSyncer attaches an optional external SSO suspension sync hook.
+func (s *Service) WithSuspensionSyncer(syncer UserSuspensionSyncer) *Service {
+	s.suspensionSyncer = syncer
 	return s
 }
 

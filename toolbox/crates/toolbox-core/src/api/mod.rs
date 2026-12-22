@@ -1,6 +1,10 @@
 mod account;
 mod error;
+mod oidc;
+mod oidc_loopback;
+mod oidc_token;
 mod session;
+mod sso;
 mod transport;
 mod updates;
 mod uploads;
@@ -9,7 +13,9 @@ mod workflow;
 
 pub use account::*;
 pub use error::*;
+pub use oidc::{AuthConfig, FirstScreen};
 pub use session::{Profile, Resume};
+pub use sso::SsoFlow;
 pub use updates::*;
 
 use crate::{auth_store::AuthStore, models::AuthTokensPayload};
@@ -52,6 +58,8 @@ pub struct Api {
     pub(crate) platform: String,
     auth: Arc<AuthStore>,
     tokens: Mutex<Option<AuthTokensPayload>>,
+    oidc_config: Mutex<Option<AuthConfig>>,
+    sso_cancel: std::sync::Mutex<CancellationToken>,
     blocked: AtomicBool,
     stopped: CancellationToken,
 }
@@ -74,6 +82,8 @@ impl Api {
             platform: platform.into(),
             auth,
             tokens: Mutex::default(),
+            oidc_config: Mutex::default(),
+            sso_cancel: std::sync::Mutex::new(CancellationToken::new()),
             blocked: AtomicBool::new(false),
             stopped: CancellationToken::new(),
         })
