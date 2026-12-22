@@ -35,7 +35,14 @@ pub async fn wait_for_callback(
             res = listener.accept() => res.map_err(|_| ApiError::Network)?,
         };
         let (mut stream, _) = accepted;
-        let Some(target) = read_request_target(&mut stream).await else {
+        let target = tokio::select! {
+            _ = cancel.cancelled() => return Err(ApiError::Input("已取消登录".into())),
+            _ = tokio::time::sleep_until(deadline) => {
+                return Err(ApiError::Input("登录等待超时，请重试".into()));
+            }
+            res = read_request_target(&mut stream) => res,
+        };
+        let Some(target) = target else {
             continue;
         };
         if target != "/callback" && !target.starts_with("/callback?") {

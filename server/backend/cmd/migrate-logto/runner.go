@@ -50,9 +50,12 @@ func migrateSingleUser(ctx context.Context, db *pg.DB, mgmt auth.LogtoManagement
 		}
 	}
 	_, err = db.Pool().Exec(ctx, `
-		UPDATE users SET logto_sub = $1, has_password = $2, updated_at = $3
+		UPDATE users
+		SET logto_sub = $1, has_password = $2,
+			status = CASE WHEN $5 THEN 'disabled' ELSE status END,
+			updated_at = $3
 		WHERE id = $4 AND logto_sub IS NULL
-	`, remote.ID, remote.HasPassword, time.Now().UTC(), row.ID)
+	`, remote.ID, remote.HasPassword, time.Now().UTC(), row.ID, remote.IsSuspended)
 	if err != nil {
 		return "", err
 	}

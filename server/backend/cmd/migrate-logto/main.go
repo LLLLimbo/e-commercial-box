@@ -38,7 +38,7 @@ type migrateOptions struct {
 func main() {
 	var opts migrateOptions
 	flag.BoolVar(&opts.DryRun, "dry-run", false, "preview migration without writing to Logto or PostgreSQL")
-	flag.Float64Var(&opts.QPS, "qps", 5, "maximum Logto Management API calls per second")
+	flag.Float64Var(&opts.QPS, "qps", 5, "maximum users processed per second (each user makes 1-3 Logto API calls)")
 	flag.IntVar(&opts.Limit, "limit", 0, "optional cap on number of users to process (0 = all)")
 	flag.Parse()
 

@@ -376,6 +376,13 @@ func TestSSOProvisionPasswordLifecycleAndWebhooksPG(t *testing.T) {
 	if wins != 1 || already != 1 {
 		t.Fatalf("expected 1 win + 1 already_set, got wins=%d already=%d errs=%v", wins, already, pwErrs)
 	}
+	var syncedHash string
+	if err := db.Pool().QueryRow(ctx, `SELECT COALESCE(password_hash, '') FROM users WHERE id = $1`, uid).Scan(&syncedHash); err != nil {
+		t.Fatalf("query synced hash after SetInitialPassword: %v", err)
+	}
+	if ok, err := VerifyPassword("FirstPass123", syncedHash); err != nil || !ok {
+		t.Fatalf("expected local password_hash synced after SetInitialPassword: ok=%v err=%v", ok, err)
+	}
 	if err := svc.SetInitialPassword(ctx, uid, "SecondPass456"); !domain.IsCode(err, domain.CodePasswordAlreadySet) {
 		t.Fatalf("expected PASSWORD_ALREADY_SET, got %v", err)
 	}
@@ -393,6 +400,15 @@ func TestSSOProvisionPasswordLifecycleAndWebhooksPG(t *testing.T) {
 	svc.SetClock(func() time.Time { return time.Now().UTC().Add(16 * time.Minute) })
 	if err := svc.ChangePassword(ctx, uid, ChangePasswordRequest{OldPassword: "FirstPass123", NewPassword: "ChangedPass99"}); err != nil {
 		t.Fatalf("ChangePassword after lockout failed: %v", err)
+	}
+	if err := db.Pool().QueryRow(ctx, `SELECT COALESCE(password_hash, '') FROM users WHERE id = $1`, uid).Scan(&syncedHash); err != nil {
+		t.Fatalf("query synced hash after ChangePassword: %v", err)
+	}
+	if ok, err := VerifyPassword("ChangedPass99", syncedHash); err != nil || !ok {
+		t.Fatalf("expected local password_hash updated to new password: ok=%v err=%v", ok, err)
+	}
+	if ok, err := VerifyPassword("FirstPass123", syncedHash); err != nil || ok {
+		t.Fatalf("expected old local password_hash invalidated: ok=%v err=%v", ok, err)
 	}
 
 	// Webhook HMAC validation + suspension & data update & deletion.

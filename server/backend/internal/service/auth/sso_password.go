@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -20,6 +21,10 @@ func (s *Service) SetInitialPassword(ctx context.Context, userID, newPassword st
 	}
 	if s.logtoMgmt == nil {
 		return domain.NewError(domain.CodeForbidden, http.StatusForbidden, "当前账号暂不支持设置密码")
+	}
+	pwHash, err := HashPassword(newPassword)
+	if err != nil {
+		return err
 	}
 	now := s.now()
 	logtoSub, err := s.claimInitialPasswordSlot(ctx, userID, now)
@@ -38,6 +43,7 @@ func (s *Service) SetInitialPassword(ctx context.Context, userID, newPassword st
 		s.releaseInitialPasswordSlot(ctx, userID)
 		return err
 	}
+	s.syncLocalPasswordHash(ctx, userID, pwHash, now)
 	return nil
 }
 
@@ -69,7 +75,19 @@ func (s *Service) claimInitialPasswordSlot(ctx context.Context, userID string, n
 }
 
 func (s *Service) releaseInitialPasswordSlot(ctx context.Context, userID string) {
-	_, _ = s.db.Pool().Exec(ctx, `UPDATE users SET has_password = false, updated_at = $1 WHERE id = $2`, s.now(), userID)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := s.db.Pool().Exec(rctx, `UPDATE users SET has_password = false, updated_at = $1 WHERE id = $2`, s.now(), userID); err != nil {
+		log.Printf("release initial password slot failed: user=%s err=%v", userID, err)
+	}
+}
+
+func (s *Service) syncLocalPasswordHash(ctx context.Context, userID, pwHash string, now time.Time) {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := s.db.Pool().Exec(sctx, `UPDATE users SET password_hash = $1, has_password = true, updated_at = $2 WHERE id = $3`, pwHash, now, userID); err != nil {
+		log.Printf("sync local password hash after initial set failed: user=%s err=%v", userID, err)
+	}
 }
 
 func (s *Service) changePasswordSSO(ctx context.Context, userID, logtoSub string, req ChangePasswordRequest) error {
@@ -94,9 +112,15 @@ func (s *Service) changePasswordSSO(ctx context.Context, userID, logtoSub string
 		return domain.NewError(domain.CodeUnauthorized, http.StatusUnauthorized, "原密码不正确")
 	}
 	s.loginLockout.Reset(userID)
+	pwHash, err := HashPassword(req.NewPassword)
+	if err != nil {
+		return err
+	}
 	if err := s.logtoMgmt.UpdatePassword(ctx, logtoSub, req.NewPassword); err != nil {
 		return err
 	}
-	_, err = s.db.Pool().Exec(ctx, `UPDATE users SET has_password = true, updated_at = $1 WHERE id = $2`, now, userID)
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, err = s.db.Pool().Exec(sctx, `UPDATE users SET password_hash = $1, has_password = true, updated_at = $2 WHERE id = $3`, pwHash, now, userID)
 	return err
 }

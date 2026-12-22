@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"e-commercial-box/server/backend/internal/config"
 	"e-commercial-box/server/backend/internal/service/auth"
 	"e-commercial-box/server/backend/internal/store/pg"
 )
@@ -107,5 +111,69 @@ func TestMigrateLogtoDryRunAndIdempotentExecution(t *testing.T) {
 	}
 	if len(mgmt.created) != before {
 		t.Fatalf("expected idempotent rerun, created %d more", len(mgmt.created)-before)
+	}
+}
+
+func TestMigrateLogtoLinkPropagatesRemoteSuspended(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	db, err := pg.NewPool(ctx, dbURL, 4, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.RunMigrations(ctx, filepath.Join("..", "..", "migrations")); err != nil {
+		t.Fatal(err)
+	}
+
+	phone := "13700550003"
+	phoneDigits := "86" + phone
+	_, _ = db.Pool().Exec(ctx, `DELETE FROM users WHERE phone = $1`, phone)
+	defer func() { _, _ = db.Pool().Exec(ctx, `DELETE FROM users WHERE phone = $1`, phone) }()
+
+	var uid string
+	if err := db.Pool().QueryRow(ctx, `INSERT INTO users (phone, status) VALUES ($1, 'active') RETURNING id::text`, phone).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/oidc/token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok", "expires_in": 3600})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/users":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "user.phone_already_in_use"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/users":
+			_ = json.NewEncoder(w).Encode([]auth.LogtoUser{{
+				ID:           "remote-susp-1",
+				PrimaryPhone: phoneDigits,
+				HasPassword:  true,
+				IsSuspended:  true,
+			}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	mgmt := auth.NewHTTPLogtoManagement(config.LogtoConfig{
+		Endpoint:     srv.URL,
+		M2MAppID:     "m2m",
+		M2MAppSecret: "secret",
+	}, srv.Client())
+	action, err := migrateSingleUser(ctx, db, mgmt, legacyUserRow{ID: uid, Phone: phone, Status: "active"})
+	if err != nil || action != "linked" {
+		t.Fatalf("expected linked, got action=%q err=%v", action, err)
+	}
+	var gotSub, gotStatus string
+	var gotHasPW bool
+	if err := db.Pool().QueryRow(ctx, `SELECT COALESCE(logto_sub, ''), status, has_password FROM users WHERE id = $1`, uid).Scan(&gotSub, &gotStatus, &gotHasPW); err != nil {
+		t.Fatal(err)
+	}
+	if gotSub != "remote-susp-1" || gotStatus != "disabled" || !gotHasPW {
+		t.Fatalf("unexpected linked row: sub=%q status=%q hasPW=%v", gotSub, gotStatus, gotHasPW)
 	}
 }
