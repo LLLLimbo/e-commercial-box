@@ -1,5 +1,6 @@
 mod backends;
 mod encrypted;
+mod meta;
 use crate::db::Database;
 use crate::error::{Result, ToolboxError};
 use crate::models::AuthTokensPayload;
@@ -17,6 +18,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 const KEYRING_SERVICE: &str = "com.xiongzhanggui.ozontoolbox";
 const LAST_ACTIVE_USER_KEY: &str = "auth.last_active_user_id";
+const AUTH_PROVIDER_KEY: &str = "auth.provider";
 
 pub struct AuthStore {
     db: Arc<Database>,
@@ -129,15 +131,7 @@ impl AuthStore {
         {
             self.db.delete_setting(LAST_ACTIVE_USER_KEY, None)?;
         }
+        self.db.delete_setting(AUTH_PROVIDER_KEY, Some(&target_uid))?;
         Ok(())
-    }
-
-    fn resolve_target_user_id(&self, user_id: Option<&str>) -> Result<Option<String>> {
-        if let Some(uid) = user_id
-            && !uid.trim().is_empty()
-        {
-            return Ok(Some(uid.to_string()));
-        }
-        Ok(self.db.get_setting(LAST_ACTIVE_USER_KEY, None)?.map(|e| e.value))
     }
 }

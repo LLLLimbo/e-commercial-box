@@ -5,10 +5,14 @@ impl Desk {
         self.account.is_some() && (self.profile.is_none() || self.api.as_ref().is_some_and(|a| a.blocked()))
     }
 
-    pub(in crate::shell) fn session(&mut self, state: api::Resume) {
+    pub(in crate::shell) fn session(&mut self, state: api::Resume, cx: &mut Context<Self>) {
         let (id, profile) = match state {
             api::Resume::SignedOut => return,
-            api::Resume::Online(user) => (user.id.clone(), Some(user)),
+            api::Resume::Online(user) => {
+                self.sso_url = None;
+                cx.activate(true);
+                (user.id.clone(), Some(user))
+            }
             api::Resume::Local(id) => (id, None),
         };
         if let Some(account) = &self.account {
@@ -74,7 +78,8 @@ impl Desk {
         self.account = None;
         self.quota = None;
         self.search.clear();
-        self.auth_mode = AuthMode::Login;
+        self.sso_url = None;
+        self.password_banner_dismissed = false;
         self.route(Screen::Auth, w, cx);
         self.connect(false);
     }

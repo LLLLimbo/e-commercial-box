@@ -3,7 +3,6 @@ package clientapi
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -14,14 +13,15 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"e-commercial-box/server/backend/internal/config"
 	httpapi "e-commercial-box/server/backend/internal/http"
 	"e-commercial-box/server/backend/internal/http/middleware"
+	"e-commercial-box/server/backend/internal/service/auth"
 	"e-commercial-box/server/backend/internal/service/billing"
 	"e-commercial-box/server/backend/internal/store/pg"
 )
 
-// TestNativeDesktopContract uses the application routes, PostgreSQL and RustFS.
-// SMS delivery and external AI providers are isolated test doubles.
+// TestNativeDesktopContract uses the application routes, PostgreSQL, RustFS, and a mock Logto OIDC/JWKS server.
 func TestNativeDesktopContract(t *testing.T) {
 	if os.Getenv("TOOLBOX_TEST_NATIVE") != "1" {
 		t.Skip("set TOOLBOX_TEST_NATIVE=1 for the cross-language integration test")
@@ -31,39 +31,55 @@ func TestNativeDesktopContract(t *testing.T) {
 	if store == nil {
 		t.Fatal("RustFS is required for the native contract")
 	}
-	sessions, sms, ledger, ops := clientTestServices(t, db, store)
+	sessions, _, ledger, ops := clientTestServices(t, db, store)
 	phone := fmt.Sprintf("138%08d", uuid.New().ID()%100000000)
 	var used bool
 	if err := db.Pool().QueryRow(t.Context(), "SELECT EXISTS(SELECT id FROM users WHERE phone=$1)", phone).Scan(&used); err != nil || used {
 		t.Fatal("expected an unused test account")
 	}
 	t.Cleanup(func() { removeContractUser(t, db, phone) })
+	logtoSub := "native-sub-" + uuid.NewString()[:8]
+	mockLogto := startMockLogtoServer(t, logtoSub, phone)
+	logtoCfg := config.LogtoConfig{
+		Enabled:           true,
+		Endpoint:          mockLogto.server.URL,
+		Issuer:            mockLogto.server.URL + "/oidc",
+		JWKSURL:           mockLogto.server.URL + "/oidc/jwks",
+		DesktopClientID:   "native-test",
+		AllowedClientIDs:  []string{"native-test"},
+		M2MAppID:          "m2m-test",
+		M2MAppSecret:      "m2m-secret",
+		RedirectPorts:     []int{41731, 41732, 41733, 41734, 41735},
+		LegacyAuthEnabled: false,
+	}
+	verifier, err := auth.NewJWKSLogtoVerifier(t.Context(), logtoCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgmt := auth.NewHTTPLogtoManagement(logtoCfg, mockLogto.server.Client())
+	sessions.WithLogto(logtoCfg, verifier, mgmt)
+
 	code := contractCode(t, db, ledger)
 	ozon, _ := startOzonFixture(t, db, store, ledger.OzonAdapter())
 	r := httpapi.NewRouter(httpapi.RouterDeps{
 		Mode: gin.TestMode, DB: db, VersionProvider: ops,
 		MountClientRoutes: func(rg *gin.RouterGroup) {
-			auth := middleware.JWTAuth(sessions)
+			authMW := middleware.JWTAuth(sessions)
 			idem := middleware.Idempotency(middleware.NewMemoryIdempotencyStore(), 24*time.Hour, true)
-			NewAuthHandler(sessions).RegisterRoutes(rg, auth)
-			NewQuotaHandler(ledger, idem).RegisterRoutes(rg, auth)
-			NewOpsHandler(ops).RegisterRoutes(rg, auth)
-			NewProjectHandler(ozon, idem).RegisterRoutes(rg, auth)
-			NewOzonHandler(ozon, idem).RegisterRoutes(rg, auth)
+			NewAuthHandler(sessions).RegisterRoutes(rg, authMW)
+			NewQuotaHandler(ledger, idem).RegisterRoutes(rg, authMW)
+			NewOpsHandler(ops).RegisterRoutes(rg, authMW)
+			NewProjectHandler(ozon, idem).RegisterRoutes(rg, authMW)
+			NewOzonHandler(ozon, idem).RegisterRoutes(rg, authMW)
 		},
 	})
-	w := doJSONReq(t, r, http.MethodPost, "/api/v1/auth/sms/send", gin.H{"phone": phone, "purpose": "register"}, nil)
-	if w.Code != http.StatusOK || len(sms.MockSent()) != 1 {
-		t.Fatal("missing test verification code")
-	}
 	server := httptest.NewServer(r)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "cargo", "test", "--locked", "-p", "toolbox-core", "--test", "server", "--", "--ignored", "--nocapture")
 	cmd.Dir = "../../../../../toolbox"
-	cmd.Env = append(os.Environ(), "TOOLBOX_TEST_ORIGIN="+server.URL,
-		"TOOLBOX_TEST_PHONE="+phone, "TOOLBOX_TEST_CODE="+code, "TOOLBOX_TEST_SMS="+sms.MockSent()[0].Code)
+	cmd.Env = append(os.Environ(), "TOOLBOX_TEST_ORIGIN="+server.URL, "TOOLBOX_TEST_CODE="+code)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("native desktop contract failed (%v)\n%s", err, output)

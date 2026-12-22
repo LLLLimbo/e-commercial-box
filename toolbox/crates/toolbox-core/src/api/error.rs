@@ -48,6 +48,8 @@ fn friendly(code: &str) -> &'static str {
         "FILE_TOO_LARGE" => "图片超过大小限制",
         "UNSUPPORTED_MEDIA_TYPE" => "请选择有效的 PNG、JPEG 或 WebP 图片",
         "IDEMPOTENCY_CONFLICT" | "CONFLICT" => "状态已变化，请同步后再操作",
+        "PASSWORD_ALREADY_SET" => "已设置过密码，请使用修改密码",
+        "LEGACY_AUTH_DISABLED" => "当前版本登录方式已升级，请使用新版重新登录",
         _ => "服务暂时不可用，请稍后同步",
     }
 }

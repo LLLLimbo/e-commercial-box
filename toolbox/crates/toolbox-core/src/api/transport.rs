@@ -8,13 +8,6 @@ impl Api {
             .header("X-Client-Version", VERSION)
     }
 
-    pub(super) async fn auth_call<T: DeserializeOwned>(&self, path: &str, data: Value) -> Result<T> {
-        self.check()?;
-        let timeout = Duration::from_secs(if path == "/auth/refresh" { 8 } else { 30 });
-        let res = self.request(Method::POST, path).json(&data).timeout(timeout).send().await?;
-        self.decode(res).await
-    }
-
     pub(super) async fn decode<T: DeserializeOwned>(&self, response: Response) -> Result<T> {
         let status = response.status();
         if status == StatusCode::UPGRADE_REQUIRED {
