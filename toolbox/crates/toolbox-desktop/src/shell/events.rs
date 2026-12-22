@@ -58,8 +58,8 @@ impl Desk {
     fn accept(&mut self, msg: Msg, w: &mut Window, cx: &mut Context<Self>) {
         match msg {
             Msg::Session(state) => self.session(state, cx),
-            Msg::SsoOpened(gen, url) => {
-                if gen != self.sso_gen {
+            Msg::SsoOpened(generation, url) => {
+                if generation != self.sso_gen {
                     return;
                 }
                 let _ = open::that_detached(&url);

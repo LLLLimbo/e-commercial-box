@@ -5,17 +5,17 @@ impl Desk {
     pub(super) fn begin_sso(&mut self, screen: api::FirstScreen, cx: &mut Context<Self>) {
         let Some(api) = self.api.clone() else { return };
         self.sso_gen += 1;
-        let gen = self.sso_gen;
+        let generation = self.sso_gen;
         let tx = self.tx.clone();
         let epoch = self.epoch;
         self.notice.clear();
-        self.start(format!("sso:{gen}"), async move {
+        self.start(format!("sso:{generation}"), async move {
             let flow = api.prepare_sso(screen).await?;
             let _ = tx
                 .send(Event {
                     epoch,
                     tag: String::new(),
-                    result: Ok(Msg::SsoOpened(gen, flow.auth_url.clone())),
+                    result: Ok(Msg::SsoOpened(generation, flow.auth_url.clone())),
                 })
                 .await;
             let profile = api.complete_sso(flow).await?;
