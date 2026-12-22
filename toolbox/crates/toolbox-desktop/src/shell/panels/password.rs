@@ -53,9 +53,11 @@ impl Desk {
                 .child(self.field(Field::NewPassword, "新密码（8–32 位字母与数字组合）", "", 42., w, cx))
                 .child(self.field(Field::ConfirmPassword, "确认新密码", "", 42., w, cx))
                 .child(c.hint("首次注册后设置密码，之后也可使用手机号 + 密码直接登录。设置后无需重新登录。"))
-                .child(self.button("set-password", "保存密码", tone, cx, |s, _, cx| {
-                    s.submit_set_password(cx)
-                }));
+                .child(
+                    self.button("set-password", "保存密码", tone, cx, |s, _, cx| {
+                        s.submit_set_password(cx)
+                    }),
+                );
         }
         col()
             .max_w(px(420.))
@@ -65,9 +67,11 @@ impl Desk {
             .child(self.field(Field::NewPassword, "新密码（8–32 位字母与数字组合）", "", 42., w, cx))
             .child(self.field(Field::ConfirmPassword, "确认新密码", "", 42., w, cx))
             .child(c.hint("修改后将退出当前账号，请使用新密码登录。"))
-            .child(self.button("change-password", "确认修改", tone, cx, |s, _, cx| {
-                s.submit_change_password(cx)
-            }))
+            .child(
+                self.button("change-password", "确认修改", tone, cx, |s, _, cx| {
+                    s.submit_change_password(cx)
+                }),
+            )
     }
 
     fn validate_new_password(&mut self, new: &str, confirm: &str, cx: &mut Context<Self>) -> bool {
